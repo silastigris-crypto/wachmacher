@@ -1,0 +1,1240 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Wachmacher</title>
+<meta name="theme-color" content="#0f1226">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Wachmacher">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: eine Spalte wie ein Nachttisch-Display. Oben die große Uhr, darunter Wecker und Musik.
+   Klingeln und Aufgabe legen sich als Vollbild darüber. Bewusst nur ein dunkles Design (nachts benutzt). */
+:root{
+  --night:#0f1226;      /* Hintergrund, tiefes Nachtblau */
+  --panel:#181c37;      /* Flächen */
+  --line:#2b3060;       /* Linien, Rahmen */
+  --text:#eceaf6;
+  --muted:#9a9cc4;
+  --sun:#ff9a52;        /* Akzent: Sonnenaufgang */
+  --sun2:#ffd36e;
+  --alert:#ff5a6e;
+  --ok:#5fe0a8;
+  --font-display:"Bricolage Grotesque",ui-rounded,"Segoe UI",system-ui,sans-serif;
+  --font-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --r:18px;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--night);color:var(--text);
+  font:15px/1.5 var(--font-body);
+  -webkit-tap-highlight-color:transparent;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--sun2);outline-offset:2px}
+.wrap{
+  max-width:560px;margin:0 auto;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:20px 48px;
+  display:flex;flex-direction:column;gap:28px;
+}
+h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
+.eyebrow{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+
+/* Kopf mit Uhr */
+.head{display:flex;flex-direction:column;gap:6px;padding-top:12px}
+.brand{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand h1{font-size:20px;font-weight:700;letter-spacing:-.01em}
+.brand h1 span{color:var(--sun)}
+.bigclock{font-family:var(--font-display);font-weight:800;font-size:clamp(64px,22vw,112px);line-height:.95;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.bigclock small{font-size:.32em;color:var(--muted);font-weight:500;letter-spacing:0;margin-left:.15em}
+.nextline{color:var(--muted)}
+.nextline b{color:var(--text);font-weight:600}
+
+.btn{
+  border:0;border-radius:999px;padding:12px 20px;font-weight:600;
+  background:var(--panel);border:1px solid var(--line);
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;
+}
+.btn.primary{background:linear-gradient(135deg,var(--sun),var(--sun2));color:#2a1406;border:0}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--alert)}
+.btn.small{min-height:36px;padding:6px 14px;font-size:14px}
+.btn:active{transform:scale(.98)}
+.btn[disabled]{opacity:.5;pointer-events:none}
+
+.nightcta{
+  display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  padding:16px;border-radius:var(--r);
+  background:radial-gradient(120% 140% at 100% 100%,rgba(255,154,82,.18),transparent 60%),var(--panel);
+  border:1px solid var(--line);
+}
+.nightcta p{margin:0;max-width:34ch;color:var(--muted);font-size:14px}
+.nightcta p b{color:var(--text)}
+
+/* Abschnitte */
+.section{display:flex;flex-direction:column;gap:12px}
+.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.section-head h2{font-size:22px;font-weight:700}
+.list{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:14px;padding:14px 2px;border-bottom:1px solid var(--line)}
+.row .main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;background:none;border:0;padding:0;text-align:left}
+.row .t{font-family:var(--font-display);font-weight:700;font-size:34px;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.row.off .t,.row.off .meta{opacity:.45}
+.meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:4px 10px}
+.meta .task{color:var(--sun2)}
+.empty{padding:22px 4px;color:var(--muted);border-bottom:1px solid var(--line)}
+
+/* Schalter */
+.switch{position:relative;width:52px;height:30px;flex:none}
+.switch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.switch span{position:absolute;inset:0;border-radius:99px;background:var(--line);transition:.2s;pointer-events:none}
+.switch span::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--text);transition:.2s}
+.switch input:checked+span{background:var(--sun)}
+.switch input:checked+span::after{transform:translateX(22px);background:#2a1406}
+.switch input:focus-visible+span{outline:2px solid var(--sun2);outline-offset:2px}
+
+/* Musik */
+.song{display:flex;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid var(--line)}
+.song .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.song .size{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.iconbtn{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;flex:none}
+.iconbtn svg{width:18px;height:18px}
+.upload{position:relative;overflow:hidden}
+.upload input{position:absolute;inset:0;opacity:0;cursor:pointer}
+
+.howto{border:1px solid var(--line);border-radius:var(--r);padding:4px 16px}
+.howto summary{cursor:pointer;padding:12px 0;font-weight:600}
+.howto ul{margin:0 0 14px;padding-left:18px;color:var(--muted);display:flex;flex-direction:column;gap:6px}
+.howto b{color:var(--text)}
+
+/* Editor als Bottom-Sheet */
+.sheet-bg{position:fixed;inset:0;background:rgba(5,6,18,.7);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{
+  width:100%;max-width:560px;max-height:92%;overflow:auto;background:var(--panel);
+  border-radius:24px 24px 0 0;border:1px solid var(--line);border-bottom:0;
+  padding:22px max(18px,env(safe-area-inset-right,0px)) calc(22px + env(safe-area-inset-bottom,0px)) max(18px,env(safe-area-inset-left,0px));
+  display:flex;flex-direction:column;gap:20px;
+}
+.sheet h3{font-size:20px}
+.timeinput{
+  font-family:var(--font-display);font-weight:800;font-size:64px;letter-spacing:-.03em;
+  background:var(--night);border:1px solid var(--line);border-radius:16px;padding:6px 14px;width:100%;
+  font-variant-numeric:tabular-nums;text-align:center;
+}
+.field{display:flex;flex-direction:column;gap:8px}
+.field label,.field .lbl{font-size:13px;color:var(--muted);font-weight:600}
+.field select,.field input[type=text]{background:var(--night);border:1px solid var(--line);border-radius:12px;padding:12px;width:100%}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.days button{aspect-ratio:1;border-radius:50%;border:1px solid var(--line);background:var(--night);font-weight:600;font-size:13px;padding:0;max-width:100%}
+.days button[aria-pressed=true]{background:var(--sun);color:#2a1406;border-color:var(--sun)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg button{border:1px solid var(--line);background:var(--night);border-radius:14px;padding:12px;text-align:left;display:flex;flex-direction:column;gap:2px}
+.seg button b{font-family:var(--font-display);font-size:17px}
+.seg button span{color:var(--muted);font-size:12px}
+.seg button[aria-pressed=true]{border-color:var(--sun);box-shadow:inset 0 0 0 1px var(--sun)}
+.stepper{display:flex;align-items:center;gap:12px}
+.stepper output{font-family:var(--font-display);font-weight:700;font-size:28px;min-width:2.5ch;text-align:center;font-variant-numeric:tabular-nums}
+.sheet-actions{display:flex;gap:10px;flex-wrap:wrap}
+.sheet-actions .btn{flex:1}
+
+/* Vollbild-Ebenen */
+.layer{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+  padding:calc(24px + env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px));gap:18px}
+
+/* Nachtmodus */
+#night{background:#05060f;color:#cfcde6;cursor:pointer;user-select:none}
+#night .bigclock{font-size:clamp(84px,30vw,200px);color:#d8d4ee}
+#night.dim .bigclock{color:#4a4870}
+#night.dim .nightinfo{opacity:.35}
+.nightinfo{display:flex;flex-direction:column;gap:6px;color:#8d8bb0;font-size:15px}
+.nightinfo b{color:#e8e4ff}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:99px;border:1px solid #23264a;font-size:13px}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
+.pill.warn i{background:var(--alert)}
+
+/* Klingeln */
+#ring{
+  background:
+    radial-gradient(140% 90% at 50% 115%,rgba(255,211,110,.95) 0%,rgba(255,154,82,.9) 30%,rgba(214,70,110,.75) 55%,rgba(15,18,38,1) 82%);
+  background-color:var(--night);background-repeat:no-repeat;background-position:50% 100%;
+  animation:glow 2.4s ease-in-out infinite alternate;
+}
+@keyframes glow{from{background-size:100% 100%}to{background-size:100% 120%}}
+#ring .bigclock{font-size:clamp(84px,28vw,180px)}
+#ring .label{font-size:18px;font-weight:600}
+#ring .songname{color:rgba(255,255,255,.75);font-size:14px;max-width:32ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ring .btn.primary{font-size:19px;min-height:64px;padding:16px 34px;background:#fff;color:#1b1030}
+.ring-hint{font-size:14px;color:rgba(255,255,255,.85);max-width:30ch}
+
+/* Aufgabe */
+#challenge{background:var(--night);justify-content:flex-start;overflow:auto}
+.ch-top{display:flex;flex-direction:column;gap:4px;align-items:center;margin-top:8px}
+.ch-top h2{font-size:26px}
+.ch-top p{margin:0;color:var(--muted);max-width:34ch}
+.meter{position:relative;width:min(64vw,260px);aspect-ratio:1;max-width:100%}
+.meter svg{width:100%;height:100%;transform:rotate(-90deg)}
+.meter .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.meter .num b{font-family:var(--font-display);font-weight:800;font-size:clamp(56px,18vw,92px);line-height:1;font-variant-numeric:tabular-nums}
+.meter .num span{color:var(--muted);font-variant-numeric:tabular-nums}
+.meter.bump b{animation:bump .25s ease-out}
+@keyframes bump{from{transform:scale(1.18);color:var(--sun2)}to{transform:scale(1)}}
+.camwrap{position:relative;width:100%;max-width:520px;aspect-ratio:4/3;border-radius:20px;overflow:hidden;background:#000;border:1px solid var(--line)}
+.camwrap video,.camwrap canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.camcount{position:absolute;left:12px;top:10px;font-family:var(--font-display);font-weight:800;font-size:44px;text-shadow:0 2px 12px #000;font-variant-numeric:tabular-nums}
+.camstatus{position:absolute;left:0;right:0;bottom:0;padding:10px 12px;background:linear-gradient(transparent,rgba(0,0,0,.8));font-size:14px;text-align:left}
+.depth{width:100%;max-width:520px;display:flex;flex-direction:column;gap:6px}
+.depth .bar{height:10px;border-radius:99px;background:var(--panel);border:1px solid var(--line);overflow:hidden;position:relative}
+.depth .bar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--sun),var(--sun2));width:0;transition:width .1s}
+.depth .legend{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
+.tapbig{width:min(70vw,260px);aspect-ratio:1;border-radius:50%;border:0;background:linear-gradient(135deg,var(--sun),var(--sun2));color:#2a1406;font-family:var(--font-display);font-weight:800;font-size:28px;max-width:100%}
+.ch-foot{display:flex;flex-direction:column;gap:8px;align-items:center;margin-top:auto;padding-top:8px}
+.linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;font-size:14px;padding:8px}
+
+/* Guten Morgen */
+#done{background:radial-gradient(120% 80% at 50% 0%,rgba(255,211,110,.25),transparent 60%),var(--night)}
+#done h2{font-size:clamp(36px,11vw,56px);font-weight:800}
+#done p{color:var(--muted);margin:0;max-width:32ch}
+
+/* Konto */
+.account{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.account .who{color:var(--text);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60vw}
+.account .sync{display:inline-flex;align-items:center;gap:6px}
+.account .sync i{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
+.account .sync.off i{background:var(--alert)}
+.account .sync.busy i{background:var(--sun2)}
+.account .linkbtn{padding:4px 0;font-size:13px}
+.song .name small{color:var(--muted);font-size:12px;margin-left:6px}
+
+#auth{background:radial-gradient(110% 70% at 50% 110%,rgba(255,154,82,.22),transparent 60%),var(--night);z-index:25;justify-content:center;overflow:auto}
+.authbox{width:100%;max-width:380px;display:flex;flex-direction:column;gap:16px;text-align:left}
+.authbox h2{font-size:30px;font-weight:800;letter-spacing:-.02em}
+.authbox h2 span{color:var(--sun)}
+.authbox p{margin:0;color:var(--muted)}
+.authbox input{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px 14px;width:100%;font-size:16px}
+.authbox .btn{width:100%}
+.authmsg{padding:10px 12px;border-radius:12px;font-size:14px;background:var(--panel);border:1px solid var(--line)}
+.authmsg.err{border-color:var(--alert);color:#ffc2ca}
+.authmsg.ok{border-color:var(--ok);color:#c7f5e0}
+.authlinks{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px}
+.authlinks .linkbtn{padding:6px 0}
+.authskip{text-align:center}
+
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--text);color:var(--night);padding:10px 18px;border-radius:99px;font-weight:600;z-index:50;max-width:calc(100% - 32px);text-align:center}
+
+@media (prefers-reduced-motion:reduce){#ring{animation:none}.meter.bump b{animation:none}*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<main class="wrap" id="app">
+  <header class="head">
+    <div class="brand">
+      <h1>Wach<span>macher</span></h1>
+      <span class="eyebrow" id="today"></span>
+    </div>
+    <div class="bigclock" id="clock">--:--</div>
+    <div class="nextline" id="nextline">Kein Wecker aktiv.</div>
+    <div class="account" id="accountBar" hidden>
+      <span class="who" id="accWho"></span>
+      <span class="sync" id="syncState"><i></i><span id="syncText"></span></span>
+      <button class="linkbtn" id="accBtn" type="button">Abmelden</button>
+    </div>
+  </header>
+
+  <div class="nightcta">
+    <p><b>Wichtig:</b> Die App muss offen bleiben, damit der Wecker klingelt. Starte vor dem Schlafen den Nachtmodus und häng das Handy ans Ladekabel.</p>
+    <button class="btn primary" id="startNight" type="button">Nachtmodus starten</button>
+  </div>
+
+  <section class="section" aria-labelledby="h-alarms">
+    <div class="section-head">
+      <h2 id="h-alarms">Wecker</h2>
+      <button class="btn small primary" id="addAlarm" type="button">+ Neuer Wecker</button>
+    </div>
+    <div class="list" id="alarmList"></div>
+  </section>
+
+  <section class="section" aria-labelledby="h-music">
+    <div class="section-head">
+      <h2 id="h-music">Deine Musik</h2>
+      <label class="btn small upload">+ Musik hochladen
+        <input type="file" id="fileInput" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" multiple>
+      </label>
+    </div>
+    <div class="list" id="songList"></div>
+  </section>
+
+  <details class="howto">
+    <summary>So klappt's zuverlässig</summary>
+    <ul>
+      <li><b>App offen lassen.</b> Eine Web-App kann nicht klingeln, wenn sie geschlossen ist. Der Nachtmodus hält den Bildschirm an und zeigt die Uhr gedimmt.</li>
+      <li><b>Ladekabel dran</b> und die Lautstärke hochdrehen.</li>
+      <li><b>Liegestütze:</b> Stell das Handy seitlich auf den Boden, etwa 1,5 m entfernt, sodass Schultern, Ellbogen, Hände und Hüfte im Bild sind. Erst zählt es, wenn du ganz runter gehst (Ellbogen unter ca. 90°) und wieder hoch drückst.</li>
+      <li><b>Schütteln:</b> Kräftig hin und her, ein Schüttler zählt pro Ruck.</li>
+      <li>Klappt die Kamera nicht, kannst du stattdessen schütteln, und zwar viermal so oft wie Liegestütze eingestellt sind.</li>
+      <li>Probier jeden Wecker einmal mit „Jetzt testen" aus, damit du die Berechtigungen schon erteilt hast.</li>
+    </ul>
+  </details>
+</main>
+
+<!-- Editor -->
+<div class="sheet-bg" id="editorBg" hidden>
+  <form class="sheet" id="editor" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+    <h3 id="edTitle">Neuer Wecker</h3>
+    <input class="timeinput" type="time" id="edTime" value="06:30" required aria-label="Uhrzeit">
+    <div class="field">
+      <span class="lbl">Wiederholen (nichts gewählt = nur einmal)</span>
+      <div class="days" id="edDays"></div>
+    </div>
+    <div class="field">
+      <label for="edLabel">Name</label>
+      <input type="text" id="edLabel" placeholder="z. B. Schule, Training" maxlength="40">
+    </div>
+    <div class="field">
+      <label for="edSong">Musik</label>
+      <select id="edSong"></select>
+    </div>
+    <div class="field">
+      <span class="lbl">Ausschalten nur mit</span>
+      <div class="seg" id="edMode">
+        <button type="button" data-mode="shake" aria-pressed="true"><b>Schütteln</b><span>Handy X-mal schütteln</span></button>
+        <button type="button" data-mode="pushups" aria-pressed="false"><b>Liegestütze</b><span>KI zählt per Kamera</span></button>
+      </div>
+    </div>
+    <div class="field">
+      <span class="lbl" id="edCountLbl">Wie oft schütteln?</span>
+      <div class="stepper">
+        <button type="button" class="iconbtn" id="edMinus" aria-label="Weniger">−</button>
+        <output id="edCount">20</output>
+        <button type="button" class="iconbtn" id="edPlus" aria-label="Mehr">+</button>
+      </div>
+    </div>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger ghost" id="edDelete">Löschen</button>
+      <button type="button" class="btn" id="edTest">Jetzt testen</button>
+      <button type="submit" class="btn primary" id="edSave">Speichern</button>
+    </div>
+    <button type="button" class="linkbtn" id="edCancel">Abbrechen</button>
+  </form>
+</div>
+
+<!-- Anmeldung -->
+<div class="layer" id="auth" hidden>
+  <form class="authbox" id="authForm" novalidate>
+    <h2>Wach<span>macher</span></h2>
+    <p id="authIntro">Melde dich an. Deine Wecker und deine Musik werden in deinem Konto gespeichert und sind auf jedem Gerät da.</p>
+    <div class="field" id="fEmail">
+      <label for="authEmail">E-Mail</label>
+      <input type="email" id="authEmail" autocomplete="email" inputmode="email" required>
+    </div>
+    <div class="field" id="fPass">
+      <label for="authPass" id="authPassLbl">Passwort</label>
+      <input type="password" id="authPass" autocomplete="current-password" minlength="6" required>
+    </div>
+    <div class="authmsg" id="authMsg" hidden></div>
+    <button class="btn primary" type="submit" id="authSubmit">Anmelden</button>
+    <div class="authlinks">
+      <button class="linkbtn" type="button" id="authSwitch">Neu hier? Konto erstellen</button>
+      <button class="linkbtn" type="button" id="authForgot">Passwort vergessen?</button>
+    </div>
+    <div class="authskip"><button class="linkbtn" type="button" id="authSkip">Ohne Konto nutzen (nur auf diesem Gerät)</button></div>
+  </form>
+</div>
+
+<!-- Nachtmodus -->
+<div class="layer" id="night" hidden>
+  <div class="bigclock" id="nightClock">--:--</div>
+  <div class="nightinfo">
+    <div id="nightNext">Kein Wecker aktiv</div>
+    <div><span class="pill" id="wakePill"><i></i><span id="wakeText">Bildschirm bleibt an</span></span></div>
+    <div style="font-size:13px">Tippen zum Dimmen</div>
+  </div>
+  <button class="btn ghost small" id="endNight" type="button" style="color:#8d8bb0;border-color:#23264a">Nachtmodus beenden</button>
+</div>
+
+<!-- Klingeln -->
+<div class="layer" id="ring" hidden>
+  <div class="label" id="ringLabel">Wecker</div>
+  <div class="bigclock" id="ringClock">--:--</div>
+  <div class="songname" id="ringSong"></div>
+  <button class="btn primary" id="ringStop" type="button">Ausschalten</button>
+  <div class="ring-hint" id="ringHint">Dafür musst du 20-mal schütteln.</div>
+</div>
+
+<!-- Aufgabe -->
+<div class="layer" id="challenge" hidden>
+  <div class="ch-top">
+    <h2 id="chTitle">Schütteln!</h2>
+    <p id="chText">Schüttle das Handy kräftig.</p>
+  </div>
+
+  <div id="shakeUI" class="meter">
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <circle cx="60" cy="60" r="52" fill="none" stroke="#2b3060" stroke-width="10"></circle>
+      <circle id="meterArc" cx="60" cy="60" r="52" fill="none" stroke="url(#sunGrad)" stroke-width="10" stroke-linecap="round" stroke-dasharray="326.73" stroke-dashoffset="326.73"></circle>
+      <defs><linearGradient id="sunGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9a52"></stop><stop offset="1" stop-color="#ffd36e"></stop></linearGradient></defs>
+    </svg>
+    <div class="num"><b id="chCount">0</b><span id="chOf">von 20</span></div>
+  </div>
+
+  <button class="tapbig" id="tapBtn" type="button" hidden>Tippen!</button>
+
+  <div id="pushUI" hidden style="display:flex;flex-direction:column;gap:12px;align-items:center;width:100%">
+    <div class="camwrap">
+      <video id="cam" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="camcount" id="camCount">0/10</div>
+      <div class="camstatus" id="camStatus">Kamera startet…</div>
+    </div>
+    <div class="depth">
+      <div class="bar"><i id="depthBar"></i></div>
+      <div class="legend"><span>oben</span><span>tief genug</span></div>
+    </div>
+  </div>
+
+  <div class="ch-foot">
+    <button class="linkbtn" id="fallbackBtn" type="button" hidden>Kamera klappt nicht? Stattdessen schütteln</button>
+  </div>
+</div>
+
+<!-- Fertig -->
+<div class="layer" id="done" hidden>
+  <div class="eyebrow" id="doneTime"></div>
+  <h2>Guten Morgen!</h2>
+  <p id="doneText">Wecker aus.</p>
+  <button class="btn primary" id="doneOk" type="button">Los geht's</button>
+</div>
+
+<audio id="player" preload="auto" playsinline></audio>
+<audio id="preview" preload="none" playsinline></audio>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------- Hilfen ---------- */
+const $ = s => document.querySelector(s);
+const DAYS = [ // JS getDay(): 0 = Sonntag
+  {d:1,s:'Mo'},{d:2,s:'Di'},{d:3,s:'Mi'},{d:4,s:'Do'},{d:5,s:'Fr'},{d:6,s:'Sa'},{d:0,s:'So'}
+];
+const DAYNAME = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+const pad = n => String(n).padStart(2,'0');
+const hhmm = d => pad(d.getHours())+':'+pad(d.getMinutes());
+const uid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+function toast(msg, ms=2600){
+  const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);
+  setTimeout(()=>t.remove(),ms);
+}
+const store = {
+  get(k,f){try{const v=localStorage.getItem(k);return v?JSON.parse(v):f}catch{return f}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}
+};
+
+/* ---------- Musik-Speicher (IndexedDB) ---------- */
+const songsDB = {
+  db:null,
+  open(){
+    if(this.db) return Promise.resolve(this.db);
+    return new Promise((res,rej)=>{
+      const r=indexedDB.open('wachmacher',1);
+      r.onupgradeneeded=()=>r.result.createObjectStore('songs',{keyPath:'id'});
+      r.onsuccess=()=>{this.db=r.result;res(this.db)};
+      r.onerror=()=>rej(r.error);
+    });
+  },
+  async req(mode,fn){
+    const db=await this.open();
+    return new Promise((res,rej)=>{
+      const tx=db.transaction('songs',mode);const r=fn(tx.objectStore('songs'));
+      tx.oncomplete=()=>res(r&&r.result);tx.onerror=()=>rej(tx.error);
+    });
+  },
+  all(){return this.req('readonly',s=>s.getAll())},
+  get(id){return this.req('readonly',s=>s.get(id))},
+  put(o){return this.req('readwrite',s=>s.put(o))},
+  del(id){return this.req('readwrite',s=>s.delete(id))}
+};
+let songs = []; // {id,name,size} ohne Blob
+
+/* ---------- Zustand ---------- */
+let alarms = store.get('wm.alarms', null);
+if(!alarms){
+  alarms=[{id:uid(),time:'06:30',days:[1,2,3,4,5],label:'Unter der Woche',songId:null,mode:'shake',count:20,enabled:false}];
+}
+const nextAt = {}; // id -> timestamp
+let ringing = null;
+let nightOn = false;
+
+function save(){store.set('wm.alarms',alarms); schedulePush();}
+
+/* ---------- Konto & Synchronisierung (Supabase) ---------- */
+const CFG = window.WM_CONFIG || {};
+const cloudConfigured = !!(CFG.supabaseUrl && CFG.supabaseAnonKey);
+const cloud = { sb:null, user:null, pushTimer:null, pending:false, syncing:false };
+if(cloudConfigured && window.supabase && window.supabase.createClient){
+  try{
+    // persistSession + autoRefreshToken: einmal anmelden reicht, die Anmeldung bleibt auf dem Gerät gespeichert
+    cloud.sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
+      auth:{ persistSession:true, autoRefreshToken:true, detectSessionInUrl:true, storageKey:'wm.auth' }
+    });
+  }catch(e){ cloud.sb=null; }
+}
+function setSync(state,txt){
+  const s=$('#syncState'); s.classList.toggle('off',state==='off'); s.classList.toggle('busy',state==='busy');
+  $('#syncText').textContent=txt;
+}
+function renderAccount(){
+  const bar=$('#accountBar');
+  if(!cloudConfigured){ bar.hidden=true; return; }
+  bar.hidden=false;
+  if(cloud.user){
+    $('#accWho').textContent=cloud.user.email||'Angemeldet';
+    $('#syncState').hidden=false;
+    $('#accBtn').textContent='Abmelden';
+  }else{
+    $('#accWho').textContent='Nur auf diesem Gerät';
+    $('#syncState').hidden=true;
+    $('#accBtn').textContent='Anmelden';
+  }
+}
+function schedulePush(){
+  if(!cloud.user) return;
+  cloud.pending=true; setSync('busy','Speichert…');
+  clearTimeout(cloud.pushTimer); cloud.pushTimer=setTimeout(pushAlarms,800);
+}
+async function pushAlarms(){
+  if(!cloud.user) return;
+  const {error}=await cloud.sb.from('user_data').upsert({user_id:cloud.user.id, alarms, updated_at:new Date().toISOString()});
+  cloud.pending=!!error;
+  if(error) setSync('off','Offline – wird später gespeichert'); else setSync('ok','Gespeichert im Konto');
+}
+async function pullAlarms(){
+  if(!cloud.user) return;
+  if(cloud.pending){ await pushAlarms(); return; }
+  const {data,error}=await cloud.sb.from('user_data').select('alarms').eq('user_id',cloud.user.id).maybeSingle();
+  if(error){ setSync('off','Offline'); return; }
+  if(data && Array.isArray(data.alarms)){
+    if(!ringing && JSON.stringify(data.alarms)!==JSON.stringify(alarms)){
+      alarms=data.alarms; store.set('wm.alarms',alarms); recomputeAll(); renderAlarms();
+    }
+    setSync('ok','Gespeichert im Konto');
+  } else {
+    await pushAlarms();
+  }
+}
+async function uploadSong(rec){
+  const path=`${cloud.user.id}/${rec.id}`;
+  const up=await cloud.sb.storage.from('music').upload(path, rec.blob, {contentType:rec.type||'audio/mpeg', upsert:true});
+  if(up.error) throw up.error;
+  const ins=await cloud.sb.from('songs').upsert({id:rec.id, user_id:cloud.user.id, name:rec.name, size:rec.size, mime:rec.type||null, path});
+  if(ins.error) throw ins.error;
+  rec.remote=true; rec.path=path; await songsDB.put(rec);
+}
+async function downloadSong(rec){
+  if(!cloud.user || !rec.path) return null;
+  const {data,error}=await cloud.sb.storage.from('music').download(rec.path);
+  if(error || !data) return null;
+  rec.blob=data; await songsDB.put(rec);
+  return data;
+}
+async function syncSongs(){
+  if(!cloud.user || cloud.syncing) return;
+  cloud.syncing=true;
+  try{
+    const {data:rows,error}=await cloud.sb.from('songs').select('id,name,size,mime,path');
+    if(error){ setSync('off','Offline'); return; }
+    const remoteIds=new Set(rows.map(r=>r.id));
+    let local=await songsDB.all();
+    // Lieder, die nur hier liegen, ins Konto hochladen
+    for(const s of local){
+      if(!s.remote && s.blob && !remoteIds.has(s.id)){
+        setSync('busy',`Lädt „${s.name}" hoch…`);
+        try{ await uploadSong(s); }catch{ setSync('off','Hochladen fehlgeschlagen – später nochmal'); }
+      }
+    }
+    // Lieder, die auf einem anderen Gerät gelöscht wurden, hier auch entfernen
+    for(const s of local){ if(s.remote && !remoteIds.has(s.id)) await songsDB.del(s.id); }
+    // Lieder aus dem Konto, die hier noch fehlen, eintragen und herunterladen
+    local=await songsDB.all(); const have=new Set(local.map(s=>s.id));
+    for(const r of rows){ if(!have.has(r.id)) await songsDB.put({id:r.id,name:r.name,size:r.size,type:r.mime,blob:null,remote:true,path:r.path}); }
+    await loadSongs(); renderAlarms();
+    for(const r of rows){
+      const rec=await songsDB.get(r.id);
+      if(rec && !rec.blob){ setSync('busy',`Lädt „${rec.name}" herunter…`); await downloadSong(rec); await loadSongs(); }
+    }
+    setSync(cloud.pending?'off':'ok', cloud.pending?'Offline – wird später gespeichert':'Gespeichert im Konto');
+  } finally { cloud.syncing=false; }
+}
+async function clearLocalData(){
+  try{ const all=await songsDB.all(); for(const s of all) await songsDB.del(s.id); }catch{}
+  alarms=[]; try{ localStorage.removeItem('wm.alarms'); }catch{}
+  recomputeAll(); await loadSongs(); renderAlarms();
+}
+let lastUserId;
+async function onSession(session){
+  const u=session && session.user || null;
+  const id=u ? u.id : null;
+  if(id===lastUserId) return;
+  lastUserId=id; cloud.user=u;
+  renderAccount();
+  if(!u) return;
+  if(authMode!=='reset') hideAuth();
+  store.set('wm.localOnly',false);
+  const prev=store.get('wm.owner',null);
+  if(prev && prev!==u.id) await clearLocalData();   // anderes Konto auf diesem Gerät
+  store.set('wm.owner',u.id);
+  setSync('busy','Synchronisiert…');
+  await pullAlarms();
+  await syncSongs();
+}
+async function initCloud(){
+  renderAccount();
+  if(!cloudConfigured) return;
+  if(!cloud.sb){ toast('Konto-Server nicht erreichbar. Die App läuft erstmal nur auf diesem Gerät.',4000); return; }
+  cloud.sb.auth.onAuthStateChange((ev,session)=>{
+    if(ev==='PASSWORD_RECOVERY'){ showAuth('reset'); }
+    setTimeout(()=>onSession(session),0);
+  });
+  let session=null;
+  try{ const r=await cloud.sb.auth.getSession(); session=r.data.session; }catch{}
+  if(session) onSession(session);
+  else if(!store.get('wm.localOnly',false)) showAuth('login');
+}
+window.addEventListener('online',()=>{ if(cloud.user){ pullAlarms(); syncSongs(); } });
+
+/* Anmelde-Bildschirm */
+let authMode='login';
+const AUTH_TEXT={
+  login:{intro:'Melde dich an. Deine Wecker und deine Musik werden in deinem Konto gespeichert und sind auf jedem Gerät da.',btn:'Anmelden',sw:'Neu hier? Konto erstellen',pass:'Passwort'},
+  signup:{intro:'Erstelle ein Konto mit deiner E-Mail-Adresse. Das Passwort braucht mindestens 6 Zeichen.',btn:'Konto erstellen',sw:'Schon ein Konto? Anmelden',pass:'Passwort (mind. 6 Zeichen)'},
+  forgot:{intro:'Gib deine E-Mail-Adresse ein. Du bekommst einen Link, mit dem du ein neues Passwort festlegst.',btn:'Link schicken',sw:'Zurück zur Anmeldung',pass:''},
+  reset:{intro:'Lege jetzt ein neues Passwort fest.',btn:'Passwort speichern',sw:'',pass:'Neues Passwort (mind. 6 Zeichen)'}
+};
+function showAuth(mode){
+  authMode=mode||'login';
+  const t=AUTH_TEXT[authMode];
+  $('#authIntro').textContent=t.intro; $('#authSubmit').textContent=t.btn;
+  $('#authSwitch').textContent=t.sw; $('#authSwitch').hidden=!t.sw;
+  $('#authPassLbl').textContent=t.pass;
+  $('#fPass').hidden=authMode==='forgot';
+  $('#fEmail').hidden=authMode==='reset';
+  $('#authForgot').hidden=authMode!=='login';
+  $('#authSkip').hidden=authMode==='reset';
+  $('#authPass').autocomplete = authMode==='login' ? 'current-password' : 'new-password';
+  $('#authPass').value='';
+  authMsg('');
+  $('#auth').hidden=false;
+}
+function hideAuth(){ $('#auth').hidden=true; authMsg(''); }
+function authMsg(txt,kind){ const m=$('#authMsg'); m.hidden=!txt; m.textContent=txt||''; m.className='authmsg'+(kind?' '+kind:''); }
+function authError(e){
+  const m=(e && (e.message||e.error_description||'')).toLowerCase();
+  if(m.includes('invalid login')) return 'E-Mail oder Passwort ist falsch.';
+  if(m.includes('not confirmed')) return 'Bitte bestätige zuerst deine E-Mail-Adresse (Link im Postfach, auch im Spam schauen).';
+  if(m.includes('already registered')||m.includes('already been registered')) return 'Für diese E-Mail gibt es schon ein Konto. Melde dich an.';
+  if(m.includes('password')&&m.includes('6')) return 'Das Passwort braucht mindestens 6 Zeichen.';
+  if(m.includes('rate limit')||m.includes('too many')) return 'Zu viele Versuche. Warte kurz und probier es nochmal.';
+  if(m.includes('fetch')||m.includes('network')) return 'Keine Verbindung zum Server. Bist du online?';
+  return 'Das hat nicht geklappt: '+(e && e.message || 'unbekannter Fehler');
+}
+const redirectUrl = () => location.origin + location.pathname;
+$('#authSwitch').addEventListener('click',()=>showAuth(authMode==='login'?'signup':'login'));
+$('#authForgot').addEventListener('click',()=>showAuth('forgot'));
+$('#authSkip').addEventListener('click',()=>{ store.set('wm.localOnly',true); hideAuth(); renderAccount(); });
+$('#authForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(!cloud.sb){ authMsg('Konto-Server nicht erreichbar.','err'); return; }
+  const email=$('#authEmail').value.trim(), pass=$('#authPass').value;
+  if(authMode!=='reset' && !/^\S+@\S+\.\S+$/.test(email)){ authMsg('Bitte gib eine gültige E-Mail-Adresse ein.','err'); return; }
+  if(authMode!=='forgot' && pass.length<6){ authMsg('Das Passwort braucht mindestens 6 Zeichen.','err'); return; }
+  const btn=$('#authSubmit'); btn.disabled=true; authMsg('Einen Moment…');
+  try{
+    if(authMode==='login'){
+      const {error}=await cloud.sb.auth.signInWithPassword({email,password:pass});
+      if(error) throw error;
+    }else if(authMode==='signup'){
+      const {data,error}=await cloud.sb.auth.signUp({email,password:pass,options:{emailRedirectTo:redirectUrl()}});
+      if(error) throw error;
+      if(!data.session){ showAuth('login'); $('#authEmail').value=email; authMsg('Fast geschafft! Wir haben dir eine E-Mail geschickt. Klick auf den Link darin, danach kannst du dich hier anmelden.','ok'); }
+    }else if(authMode==='forgot'){
+      const {error}=await cloud.sb.auth.resetPasswordForEmail(email,{redirectTo:redirectUrl()});
+      if(error) throw error;
+      authMsg('Wenn es ein Konto mit dieser E-Mail gibt, ist der Link unterwegs. Schau in dein Postfach.','ok');
+    }else if(authMode==='reset'){
+      const {error}=await cloud.sb.auth.updateUser({password:pass});
+      if(error) throw error;
+      hideAuth(); toast('Neues Passwort gespeichert');
+      authMode='login'; if(cloud.user && lastUserId) { pullAlarms(); syncSongs(); }
+    }
+  }catch(err){ authMsg(authError(err),'err'); }
+  finally{ btn.disabled=false; }
+});
+let logoutArmed=false;
+$('#accBtn').addEventListener('click',async()=>{
+  if(!cloud.user){ showAuth('login'); return; }
+  if(!logoutArmed){
+    logoutArmed=true; $('#accBtn').textContent='Wirklich abmelden? Nochmal tippen';
+    toast('Beim Abmelden werden die Kopien auf diesem Gerät gelöscht. Im Konto bleibt alles gespeichert.',4000);
+    setTimeout(()=>{ logoutArmed=false; renderAccount(); },4000);
+    return;
+  }
+  logoutArmed=false;
+  if(cloud.pending) await pushAlarms();
+  try{ await cloud.sb.auth.signOut(); }catch{}
+  store.set('wm.owner',null);
+  await clearLocalData();
+  lastUserId=null; cloud.user=null; renderAccount(); showAuth('login');
+});
+
+function computeNext(a, from=Date.now()){
+  const [h,m]=a.time.split(':').map(Number);
+  const base=new Date(from);
+  for(let i=0;i<8;i++){
+    const c=new Date(base.getFullYear(),base.getMonth(),base.getDate()+i,h,m,0,0);
+    if(c.getTime()<=from) continue;
+    if(!a.days.length || a.days.includes(c.getDay())) return c.getTime();
+  }
+  return null;
+}
+function recomputeAll(){
+  for(const a of alarms){ nextAt[a.id] = a.enabled ? computeNext(a) : null; }
+}
+function soonest(){
+  let best=null;
+  for(const a of alarms){ const t=nextAt[a.id]; if(a.enabled&&t&&(!best||t<best.t)) best={a,t}; }
+  return best;
+}
+function untilText(t){
+  const mins=Math.max(0,Math.round((t-Date.now())/60000));
+  const h=Math.floor(mins/60), m=mins%60;
+  if(h===0) return `in ${m} Min`;
+  return `in ${h} Std ${m} Min`;
+}
+function whenText(t){
+  const d=new Date(t), now=new Date();
+  const tomorrow=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
+  let day = d.toDateString()===now.toDateString() ? 'heute' :
+            d.toDateString()===tomorrow.toDateString() ? 'morgen' : DAYNAME[d.getDay()];
+  return `${day} um ${hhmm(d)}`;
+}
+function daysText(a){
+  if(!a.days.length) return 'Einmalig';
+  const s=[...a.days].sort();
+  if(s.length===7) return 'Täglich';
+  if(s.join()==='1,2,3,4,5') return 'Mo–Fr';
+  if(s.join()==='0,6') return 'Wochenende';
+  return DAYS.filter(x=>a.days.includes(x.d)).map(x=>x.s).join(' ');
+}
+function taskText(a){ return a.mode==='pushups' ? `${a.count} Liegestütze` : `${a.count}× schütteln`; }
+function songName(id){ const s=songs.find(x=>x.id===id); return s? s.name : 'Standard-Weckton'; }
+
+/* ---------- Anzeige ---------- */
+function renderAlarms(){
+  const list=$('#alarmList'); list.textContent='';
+  if(!alarms.length){
+    const e=document.createElement('div');e.className='empty';e.textContent='Noch kein Wecker. Tippe auf „+ Neuer Wecker".';list.appendChild(e);
+  }
+  const sorted=[...alarms].sort((x,y)=>x.time.localeCompare(y.time));
+  for(const a of sorted){
+    const row=document.createElement('div');row.className='row'+(a.enabled?'':' off');
+    const main=document.createElement('button');main.type='button';main.className='main';
+    main.setAttribute('aria-label',`Wecker ${a.time} bearbeiten`);
+    const t=document.createElement('div');t.className='t';t.textContent=a.time;
+    const meta=document.createElement('div');meta.className='meta';
+    const parts=[daysText(a), a.label, null, songName(a.songId)].filter(x=>x!==''&&x!=null);
+    for(const p of parts){const s=document.createElement('span');s.textContent=p;meta.appendChild(s)}
+    const task=document.createElement('span');task.className='task';task.textContent=taskText(a);meta.insertBefore(task,meta.children[1]||null);
+    main.append(t,meta);main.addEventListener('click',()=>openEditor(a.id));
+    const sw=document.createElement('label');sw.className='switch';
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=a.enabled;cb.id='sw-'+a.id;cb.setAttribute('aria-label',`Wecker ${a.time} an/aus`);
+    cb.addEventListener('change',()=>{a.enabled=cb.checked;save();recomputeAll();renderAlarms();
+      if(a.enabled&&nextAt[a.id]) toast(`Klingelt ${whenText(nextAt[a.id])} (${untilText(nextAt[a.id])})`);});
+    sw.append(cb,document.createElement('span'));
+    row.append(main,sw);list.appendChild(row);
+  }
+  renderNext();
+}
+function renderNext(){
+  const s=soonest();
+  const txt = s ? null : 'Kein Wecker aktiv.';
+  const nl=$('#nextline'); nl.textContent='';
+  if(s){ nl.append('Nächster Wecker ',Object.assign(document.createElement('b'),{textContent:whenText(s.t)}),` · ${untilText(s.t)}`); }
+  else nl.textContent=txt;
+  $('#nightNext').textContent = s ? `Wecker ${whenText(s.t)} · ${untilText(s.t)} · ${taskText(s.a)}` : 'Kein Wecker aktiv';
+}
+function renderSongs(){
+  const list=$('#songList'); list.textContent='';
+  if(!songs.length){
+    const e=document.createElement('div');e.className='empty';e.textContent='Noch keine Musik. Lade ein Lied hoch (MP3, M4A, WAV …). Bis dahin klingelt ein Standard-Weckton.';list.appendChild(e);return;
+  }
+  for(const s of songs){
+    const row=document.createElement('div');row.className='song';
+    const play=document.createElement('button');play.type='button';play.className='iconbtn';play.setAttribute('aria-label',`${s.name} anhören`);
+    play.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+    play.addEventListener('click',()=>togglePreview(s.id,play));
+    const name=document.createElement('div');name.className='name';name.textContent=s.name;
+    if(!s.ready){ play.disabled=true; play.style.opacity=.4; const w=document.createElement('small'); w.textContent='wird geladen…'; name.appendChild(w); }
+    else if(cloud.user && !s.remote){ const w=document.createElement('small'); w.textContent='noch nicht im Konto'; name.appendChild(w); }
+    const size=document.createElement('div');size.className='size';size.textContent=(s.size/1048576).toFixed(1)+' MB';
+    const del=document.createElement('button');del.type='button';del.className='iconbtn';del.setAttribute('aria-label',`${s.name} löschen`);
+    del.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+    let armed=false;
+    del.addEventListener('click',async()=>{
+      if(!armed){armed=true;del.style.borderColor='var(--alert)';del.style.color='var(--alert)';toast('Nochmal tippen zum Löschen');setTimeout(()=>{armed=false;del.style.borderColor='';del.style.color=''},3000);return}
+      if(cloud.user && s.remote){
+        const rec=await songsDB.get(s.id);
+        const r1=await cloud.sb.storage.from('music').remove([rec&&rec.path || `${cloud.user.id}/${s.id}`]);
+        const r2=await cloud.sb.from('songs').delete().eq('id',s.id);
+        if(r1.error||r2.error){ toast('Löschen geht nur mit Internet. Versuch es später nochmal.'); return; }
+      }
+      await songsDB.del(s.id);
+      for(const a of alarms) if(a.songId===s.id) a.songId=null;
+      save();await loadSongs();renderAlarms();
+    });
+    row.append(play,name,size,del);list.appendChild(row);
+  }
+}
+async function loadSongs(){
+  try{ const all=await songsDB.all(); songs=all.map(({id,name,size,blob,remote})=>({id,name,size,ready:!!blob,remote:!!remote})).sort((a,b)=>a.name.localeCompare(b.name)); }
+  catch{ songs=[]; }
+  renderSongs();
+}
+
+/* Vorschau */
+const preview=$('#preview'); let previewId=null, previewUrl=null;
+async function togglePreview(id,btn){
+  if(previewId===id){preview.pause();previewId=null;btn.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';return}
+  const rec=await songsDB.get(id); if(!rec) return;
+  if(previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl=URL.createObjectURL(rec.blob); preview.src=previewUrl; preview.currentTime=0;
+  preview.play().catch(()=>toast('Abspielen nicht möglich'));
+  document.querySelectorAll('#songList .iconbtn[aria-label$="anhören"]').forEach(b=>b.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>');
+  btn.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>';
+  previewId=id;
+  preview.onended=()=>{previewId=null;renderSongs()};
+}
+
+/* Upload */
+$('#fileInput').addEventListener('change',async e=>{
+  const files=[...e.target.files]; e.target.value='';
+  let n=0;
+  for(const f of files){
+    if(!f.type.startsWith('audio/') && !/\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(f.name)) continue;
+    const rec={id:uid(),name:f.name.replace(/\.[^.]+$/,''),size:f.size,type:f.type,blob:f,remote:false};
+    try{ await songsDB.put(rec); n++; }
+    catch{ toast('Speicher voll? „'+f.name+'" konnte nicht gespeichert werden.'); continue; }
+    await loadSongs();
+    if(cloud.user){
+      setSync('busy',`Lädt „${rec.name}" hoch…`);
+      try{ await uploadSong(rec); setSync('ok','Gespeichert im Konto'); }
+      catch(err){ setSync('off','Hochladen fehlgeschlagen – wird später nochmal versucht');
+        if(f.size>50*1048576) toast('„'+rec.name+'" ist größer als 50 MB und kann nicht ins Konto.',4000); }
+    }
+  }
+  try{ navigator.storage && navigator.storage.persist && navigator.storage.persist(); }catch{}
+  await loadSongs();
+  if(n) toast(n===1?'Lied gespeichert':`${n} Lieder gespeichert`);
+});
+
+/* ---------- Editor ---------- */
+let editing=null; // Kopie
+function openEditor(id){
+  const src = id ? alarms.find(a=>a.id===id) : null;
+  editing = src ? {...src,days:[...src.days]} : {id:uid(),time:'06:30',days:[],label:'',songId:songs[0]?.id||null,mode:'shake',count:20,enabled:true,_new:true};
+  $('#edTitle').textContent = src ? 'Wecker bearbeiten' : 'Neuer Wecker';
+  $('#edTime').value=editing.time; $('#edLabel').value=editing.label;
+  $('#edDelete').hidden=!src;
+  const sel=$('#edSong'); sel.textContent='';
+  sel.append(new Option('Standard-Weckton','')); for(const s of songs) sel.append(new Option(s.name,s.id));
+  sel.value=editing.songId||'';
+  renderEditorBits();
+  $('#editorBg').hidden=false;
+  setTimeout(()=>$('#edTime').focus(),50);
+}
+function renderEditorBits(){
+  const days=$('#edDays'); days.textContent='';
+  for(const d of DAYS){
+    const b=document.createElement('button');b.type='button';b.textContent=d.s;b.setAttribute('aria-pressed',editing.days.includes(d.d));
+    b.addEventListener('click',()=>{ const i=editing.days.indexOf(d.d); i>=0?editing.days.splice(i,1):editing.days.push(d.d); renderEditorBits(); });
+    days.appendChild(b);
+  }
+  document.querySelectorAll('#edMode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===editing.mode));
+  $('#edCountLbl').textContent = editing.mode==='pushups' ? 'Wie viele Liegestütze?' : 'Wie oft schütteln?';
+  $('#edCount').textContent=editing.count;
+}
+function readEditor(){
+  editing.time=$('#edTime').value||'06:30';
+  editing.label=$('#edLabel').value.trim();
+  editing.songId=$('#edSong').value||null;
+}
+document.querySelectorAll('#edMode button').forEach(b=>b.addEventListener('click',()=>{
+  const was=editing.mode; editing.mode=b.dataset.mode;
+  if(was!==editing.mode) editing.count = editing.mode==='pushups'?10:20;
+  renderEditorBits();
+}));
+const step = dir => { const st = editing.mode==='pushups'?1:5; editing.count=Math.min(200,Math.max(st,editing.count+dir*st)); renderEditorBits(); };
+$('#edMinus').addEventListener('click',()=>step(-1));
+$('#edPlus').addEventListener('click',()=>step(1));
+function closeEditor(){ $('#editorBg').hidden=true; editing=null; }
+$('#edCancel').addEventListener('click',closeEditor);
+$('#editorBg').addEventListener('click',e=>{ if(e.target.id==='editorBg') closeEditor(); });
+$('#editor').addEventListener('submit',e=>{
+  e.preventDefault(); readEditor();
+  const {_new,...a}=editing; a.enabled = _new ? true : a.enabled;
+  const i=alarms.findIndex(x=>x.id===a.id);
+  if(i>=0){ a.enabled=true; alarms[i]=a; } else alarms.push(a);
+  save();recomputeAll();renderAlarms();closeEditor();
+  if(nextAt[a.id]) toast(`Klingelt ${whenText(nextAt[a.id])} (${untilText(nextAt[a.id])})`);
+});
+let delArmed=false;
+$('#edDelete').addEventListener('click',()=>{
+  if(!delArmed){delArmed=true;$('#edDelete').textContent='Wirklich löschen?';setTimeout(()=>{delArmed=false;$('#edDelete').textContent='Löschen'},3000);return}
+  delArmed=false;$('#edDelete').textContent='Löschen';
+  alarms=alarms.filter(a=>a.id!==editing.id);save();recomputeAll();renderAlarms();closeEditor();
+});
+$('#edTest').addEventListener('click',()=>{ readEditor(); const a={...editing,label:(editing.label||'Test'),_test:true}; closeEditor(); unlockAudio(); ring(a); });
+$('#addAlarm').addEventListener('click',()=>openEditor(null));
+
+/* ---------- Ton ---------- */
+const player=$('#player'); player.loop=true;
+let actx=null, unlocked=false, beepTimer=null, rampTimer=null, vibeTimer=null, songUrl=null;
+function silentWav(){
+  const n=800, buf=new ArrayBuffer(44+n), v=new DataView(buf);
+  const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);
+  for(let i=0;i<n;i++)v.setUint8(44+i,128);
+  return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
+}
+const SILENT=silentWav();
+function unlockAudio(){
+  try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch{}
+  try{
+    if(!actx){ const C=window.AudioContext||window.webkitAudioContext; if(C){ actx=new C();
+      const o=actx.createOscillator(),g=actx.createGain(); g.gain.value=0; o.connect(g).connect(actx.destination); o.start(); } }
+    if(actx && actx.state==='suspended') actx.resume();
+  }catch{}
+  if(!unlocked && !ringing){
+    player.src=SILENT; player.muted=false;
+    const p=player.play(); if(p) p.then(()=>{unlocked=true; if(!ringing && player.src===SILENT) player.pause();}).catch(()=>{});
+  }
+}
+document.addEventListener('pointerdown',unlockAudio,{capture:true});
+document.addEventListener('keydown',unlockAudio,{capture:true});
+
+function beepOnce(){
+  if(!actx){ try{ const C=window.AudioContext||window.webkitAudioContext; if(C) actx=new C(); }catch{} }
+  if(!actx) return;
+  if(actx.state==='suspended') actx.resume().catch(()=>{});
+  const t=actx.currentTime;
+  for(let i=0;i<4;i++){
+    const o=actx.createOscillator(),g=actx.createGain();
+    o.type='square'; o.frequency.value= i%2? 1320:990;
+    g.gain.setValueAtTime(0,t+i*.18); g.gain.linearRampToValueAtTime(.25,t+i*.18+.02); g.gain.linearRampToValueAtTime(0,t+i*.18+.14);
+    o.connect(g).connect(actx.destination); o.start(t+i*.18); o.stop(t+i*.18+.16);
+  }
+}
+function startBeeps(){ stopBeeps(); try{actx&&actx.resume()}catch{} beepOnce(); beepTimer=setInterval(beepOnce,1200); }
+function stopBeeps(){ clearInterval(beepTimer); beepTimer=null; }
+
+async function startSound(a){
+  stopSound();
+  let ok=false;
+  if(a.songId){
+    try{
+      const rec=await songsDB.get(a.songId);
+      if(rec && !rec.blob) await withTimeout(downloadSong(rec),8000).catch(()=>null);
+      if(rec && rec.blob){
+        songUrl=URL.createObjectURL(rec.blob);
+        player.src=songUrl; player.loop=true; player.currentTime=0; player.volume=.25;
+        await player.play(); ok=true;
+        let v=.25; rampTimer=setInterval(()=>{ v=Math.min(1,v+.05); try{player.volume=v}catch{} if(v>=1)clearInterval(rampTimer); },1500);
+      }
+    }catch{ ok=false; }
+  }
+  if(!ok) startBeeps();
+  if(navigator.vibrate){ navigator.vibrate([600,300,600]); vibeTimer=setInterval(()=>navigator.vibrate([600,300,600]),2000); }
+}
+function stopSound(){
+  stopBeeps(); clearInterval(rampTimer); clearInterval(vibeTimer);
+  try{navigator.vibrate&&navigator.vibrate(0)}catch{}
+  player.pause();
+  if(songUrl){URL.revokeObjectURL(songUrl);songUrl=null}
+}
+
+/* ---------- Klingeln ---------- */
+function ring(a){
+  if(ringing) return;
+  ringing=a;
+  preview.pause();
+  $('#ringLabel').textContent=a.label||'Wecker';
+  $('#ringSong').textContent='♪ '+songName(a.songId);
+  $('#ringHint').textContent = a.mode==='pushups' ? `Ausschalten geht nur mit ${a.count} Liegestützen.` : `Ausschalten geht nur, wenn du das Handy ${a.count}-mal schüttelst.`;
+  $('#ring').hidden=false;
+  startSound(a);
+  keepAwake();
+  titleBlink(true);
+}
+let blink=null;
+function titleBlink(on){ clearInterval(blink); if(on){ let f=false; blink=setInterval(()=>{document.title=(f=!f)?'⏰ AUFSTEHEN!':'Wachmacher'},800);} else document.title='Wachmacher'; }
+
+$('#ringStop').addEventListener('click',()=>{
+  const a=ringing; if(!a) return;
+  // iOS: Erlaubnis für Bewegungssensor muss direkt im Tipp angefragt werden
+  let motionPerm=null;
+  if(a.mode==='shake' && window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission==='function'){
+    motionPerm=DeviceMotionEvent.requestPermission().catch(()=>'denied');
+  }
+  $('#ring').hidden=true;
+  if(a.mode==='pushups') startPushups(a.count); else startShake(a.count, motionPerm);
+});
+
+function finish(reps,what){
+  const a=ringing;
+  stopChallenge(); stopSound(); titleBlink(false);
+  $('#challenge').hidden=true; $('#ring').hidden=true;
+  $('#doneTime').textContent=DAYNAME[new Date().getDay()]+' · '+hhmm(new Date());
+  $('#doneText').textContent=`${reps} ${what} geschafft. Du bist wach.`;
+  $('#done').hidden=false;
+  if(navigator.vibrate) navigator.vibrate([80,60,80]);
+  ringing=null;
+  if(a && !a._test && !a.days.length){ const real=alarms.find(x=>x.id===a.id); if(real){ real.enabled=false; save(); } }
+  recomputeAll(); renderAlarms();
+}
+$('#doneOk').addEventListener('click',()=>{ $('#done').hidden=true; });
+
+/* ---------- Aufgabe: gemeinsame Anzeige ---------- */
+const ARC=326.73;
+let chTarget=20, chCount=0, chCleanup=[];
+function setupMeter(target,title,text){
+  chTarget=target; chCount=0;
+  $('#chTitle').textContent=title; $('#chText').textContent=text;
+  $('#chOf').textContent='von '+target; $('#chCount').textContent='0';
+  $('#meterArc').setAttribute('stroke-dashoffset',ARC);
+}
+function bumpMeter(){
+  chCount++;
+  $('#chCount').textContent=chCount;
+  $('#meterArc').setAttribute('stroke-dashoffset',ARC*(1-Math.min(1,chCount/chTarget)));
+  const m=$('#shakeUI'); m.classList.remove('bump'); void m.offsetWidth; m.classList.add('bump');
+  try{navigator.vibrate&&navigator.vibrate(25)}catch{}
+}
+function stopChallenge(){ for(const f of chCleanup) try{f()}catch{} chCleanup=[]; }
+
+/* ---------- Schütteln ---------- */
+const SHAKE_THRESHOLD=11;   // m/s² Abweichung von der Erdbeschleunigung
+const SHAKE_GAP=280;        // ms zwischen zwei gezählten Schüttlern
+async function startShake(target, permPromise){
+  stopChallenge();
+  $('#challenge').hidden=false; $('#pushUI').hidden=true; $('#shakeUI').hidden=false; $('#tapBtn').hidden=true; $('#fallbackBtn').hidden=true;
+  setupMeter(target,'Schütteln!','Schüttle das Handy kräftig hin und her.');
+  let permOk=true;
+  if(permPromise){ const r=await permPromise; permOk = r==='granted'; }
+  let last=0, got=false;
+  const onMotion=e=>{
+    const a=e.accelerationIncludingGravity, b=e.acceleration;
+    let dev=null;
+    if(a && a.x!=null){ dev=Math.abs(Math.hypot(a.x,a.y,a.z)-9.81); }
+    if(b && b.x!=null){ const lin=Math.hypot(b.x,b.y,b.z); dev = dev==null? lin : Math.max(dev,lin*.9); }
+    if(dev==null) return;
+    got=true;
+    const t=performance.now();
+    if(dev>SHAKE_THRESHOLD && t-last>SHAKE_GAP){
+      last=t; bumpMeter();
+      if(chCount>=chTarget) finish(chCount,'Schüttler');
+    }
+  };
+  window.addEventListener('devicemotion',onMotion);
+  chCleanup.push(()=>window.removeEventListener('devicemotion',onMotion));
+  const to=setTimeout(()=>{ if(!got && ringing) tapFallback(target, permOk ? 'Kein Bewegungssensor gefunden.' : 'Bewegungssensor nicht erlaubt.'); },2500);
+  chCleanup.push(()=>clearTimeout(to));
+}
+// Nur für Geräte ohne Sensor (z. B. Laptop): dafür mehr Tipper
+function tapFallback(target,reason){
+  stopChallenge();
+  const n=Math.max(30,target*2);
+  $('#shakeUI').hidden=false; $('#pushUI').hidden=true;
+  setupMeter(n,'Tippen!',`${reason} Tippe stattdessen ${n}-mal auf den Knopf.`);
+  const b=$('#tapBtn'); b.hidden=false;
+  const onTap=()=>{ bumpMeter(); if(chCount>=chTarget) finish(chCount,'Tipper'); };
+  b.addEventListener('click',onTap);
+  chCleanup.push(()=>{b.removeEventListener('click',onTap);b.hidden=true});
+}
+
+/* ---------- Liegestütze mit KI (MediaPipe Pose) ---------- */
+const MP_VER='0.10.14';
+const MP_BASE=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
+const POSE_MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+let landmarkerPromise=null;
+function loadPose(){
+  if(landmarkerPromise) return landmarkerPromise;
+  landmarkerPromise=(async()=>{
+    const {PoseLandmarker,FilesetResolver}=await import(`${MP_BASE}/vision_bundle.mjs`);
+    const fs=await FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+    const opts=d=>({baseOptions:{modelAssetPath:POSE_MODEL,delegate:d},runningMode:'VIDEO',numPoses:1,
+      minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
+    try{ return await PoseLandmarker.createFromOptions(fs,opts('GPU')); }
+    catch{ return await PoseLandmarker.createFromOptions(fs,opts('CPU')); }
+  })();
+  landmarkerPromise.catch(()=>{landmarkerPromise=null});
+  return landmarkerPromise;
+}
+function withTimeout(p,ms){ return Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),ms))]); }
+
+const BONES=[[11,13],[13,15],[12,14],[14,16],[11,12],[11,23],[12,24],[23,24],[23,25],[24,26],[25,27],[26,28]];
+async function startPushups(target){
+  stopChallenge();
+  $('#challenge').hidden=false; $('#shakeUI').hidden=true; $('#tapBtn').hidden=true; $('#pushUI').hidden=false;
+  $('#chTitle').textContent='Liegestütze!';
+  $('#chText').textContent='Stell das Handy seitlich auf den Boden, sodass du ganz im Bild bist.';
+  chTarget=target; chCount=0;
+  const camCount=$('#camCount'), status=$('#camStatus'), bar=$('#depthBar');
+  camCount.textContent=`0/${target}`;
+  const fb=$('#fallbackBtn'); fb.hidden=false; fb.textContent=`Kamera klappt nicht? Stattdessen ${target*4}-mal schütteln`;
+  const onFb=()=>{
+    let perm=null;
+    if(window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission==='function') perm=DeviceMotionEvent.requestPermission().catch(()=>'denied');
+    startShake(target*4,perm);
+  };
+  fb.addEventListener('click',onFb); chCleanup.push(()=>{fb.removeEventListener('click',onFb);fb.hidden=true});
+
+  const video=$('#cam'), canvas=$('#overlay'), g=canvas.getContext('2d');
+  let stream=null, alive=true;
+  chCleanup.push(()=>{ alive=false; if(stream) stream.getTracks().forEach(t=>t.stop()); video.srcObject=null; });
+
+  status.textContent='Kamera startet…';
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
+    if(!alive){stream.getTracks().forEach(t=>t.stop());return}
+    video.srcObject=stream; await video.play();
+  }catch(e){
+    status.textContent='Kamera nicht verfügbar oder nicht erlaubt. Tippe unten auf „Stattdessen schütteln".';
+    return;
+  }
+  status.textContent='KI wird geladen… (beim ersten Mal ca. 15 MB)';
+  let lm;
+  try{ lm=await withTimeout(loadPose(),45000); }
+  catch(e){ status.textContent='KI konnte nicht geladen werden (Internet?). Tippe unten auf „Stattdessen schütteln".'; return; }
+  if(!alive) return;
+  status.textContent='Geh in Liegestütz-Position, Arme gestreckt.';
+
+  let phase='wait', lastVT=-1, hist=[], lastSeen=performance.now();
+  const vis=p=>p&&p.visibility!=null?p.visibility:1;
+  const loop=()=>{
+    if(!alive) return;
+    requestAnimationFrame(loop);
+    if(video.readyState<2 || video.currentTime===lastVT) return;
+    lastVT=video.currentTime;
+    const W=video.videoWidth, H=video.videoHeight;
+    if(canvas.width!==W){canvas.width=W;canvas.height=H}
+    let res; try{ res=lm.detectForVideo(video,performance.now()); }catch{ return; }
+    g.clearRect(0,0,W,H);
+    const L=res && res.landmarks && res.landmarks[0];
+    if(!L){ if(performance.now()-lastSeen>1500) status.textContent='Ich sehe dich nicht. Geh weiter weg, ganz ins Bild.'; return; }
+    lastSeen=performance.now();
+    // Skelett zeichnen
+    g.lineWidth=Math.max(3,W/160); g.strokeStyle='rgba(255,211,110,.9)'; g.fillStyle='#ff9a52';
+    for(const [i,j] of BONES){ if(vis(L[i])>.4&&vis(L[j])>.4){ g.beginPath(); g.moveTo(L[i].x*W,L[i].y*H); g.lineTo(L[j].x*W,L[j].y*H); g.stroke(); } }
+    // die besser sichtbare Körperseite nehmen
+    const left=vis(L[11])+vis(L[13])+vis(L[15]), right=vis(L[12])+vis(L[14])+vis(L[16]);
+    const [si,ei,wi,hi]= left>=right ? [11,13,15,23] : [12,14,16,24];
+    const S=L[si],E=L[ei],Wr=L[wi],Hp=L[hi];
+    for(const p of [S,E,Wr]){ g.beginPath(); g.arc(p.x*W,p.y*H,Math.max(5,W/90),0,7); g.fill(); }
+    if(Math.min(vis(S),vis(E),vis(Wr))<.5){ status.textContent='Arme nicht gut sichtbar. Dreh dich seitlich zur Kamera.'; return; }
+    // Ellbogenwinkel (in Pixeln, damit das Seitenverhältnis stimmt)
+    const v1x=(S.x-E.x)*W, v1y=(S.y-E.y)*H, v2x=(Wr.x-E.x)*W, v2y=(Wr.y-E.y)*H;
+    const cos=(v1x*v2x+v1y*v2y)/(Math.hypot(v1x,v1y)*Math.hypot(v2x,v2y)||1);
+    const ang=Math.acos(Math.max(-1,Math.min(1,cos)))*180/Math.PI;
+    hist.push(ang); if(hist.length>4) hist.shift();
+    const a=hist.reduce((x,y)=>x+y,0)/hist.length;
+    bar.style.width=Math.round(Math.max(0,Math.min(1,(165-a)/(165-90)))*100)+'%';
+    // Körper muss eher waagrecht sein (wenn die Hüfte zu sehen ist)
+    const horizontal = vis(Hp)<.5 ? true : Math.abs((Hp.y-S.y)*H) < Math.abs((Hp.x-S.x)*W)*1.2;
+    if(!horizontal){ status.textContent='Geh in die Liegestütz-Position (Körper waagrecht).'; if(phase==='down') phase='up'; return; }
+    if(phase==='wait'){ if(a>150){phase='up';status.textContent='Bereit! Runter…';} else status.textContent='Arme ganz strecken zum Starten.'; return; }
+    if(phase==='up' && a<95){ phase='down'; status.textContent='Gut, jetzt hochdrücken!'; }
+    else if(phase==='down' && a>150){
+      phase='up'; chCount++; camCount.textContent=`${chCount}/${chTarget}`;
+      try{navigator.vibrate&&navigator.vibrate(40)}catch{}
+      status.textContent = chCount>=chTarget ? 'Geschafft!' : 'Weiter! Runter…';
+      if(chCount>=chTarget){ alive=false; setTimeout(()=>finish(chCount,'Liegestütze'),300); }
+    }
+    else if(phase==='up' && a<130 && a>=95){ status.textContent='Tiefer!'; }
+  };
+  requestAnimationFrame(loop);
+}
+
+/* ---------- Nachtmodus & Bildschirm-an ---------- */
+let wakeLock=null;
+async function keepAwake(){
+  if(!('wakeLock' in navigator)){ setWake(false,'Bildschirm-Sperre in den Einstellungen ausschalten'); return; }
+  try{
+    if(!wakeLock){ wakeLock=await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release',()=>{wakeLock=null; if(nightOn) setWake(false,'Bildschirm kann ausgehen – einmal tippen');}); }
+    setWake(true,'Bildschirm bleibt an');
+  }catch{ setWake(false,'Bildschirm kann ausgehen – Auto-Sperre ausschalten'); }
+}
+function setWake(ok,txt){ $('#wakePill').classList.toggle('warn',!ok); $('#wakeText').textContent=txt; }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ if(nightOn||ringing) keepAwake(); tick(); if(cloud.user && !ringing){ pullAlarms(); syncSongs(); } } });
+
+$('#startNight').addEventListener('click',async()=>{
+  unlockAudio();
+  if(!soonest()) toast('Hinweis: Gerade ist kein Wecker eingeschaltet.');
+  nightOn=true; $('#night').hidden=false; $('#night').classList.remove('dim');
+  keepAwake();
+  try{ document.documentElement.requestFullscreen && await document.documentElement.requestFullscreen(); }catch{}
+  if(alarms.some(a=>a.enabled&&a.mode==='pushups')) loadPose().catch(()=>{}); // KI schon vorladen
+});
+$('#night').addEventListener('click',e=>{ if(e.target.id==='endNight') return; $('#night').classList.toggle('dim'); keepAwake(); });
+$('#endNight').addEventListener('click',()=>{
+  nightOn=false; $('#night').hidden=true;
+  if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null}
+  try{ document.fullscreenElement && document.exitFullscreen(); }catch{}
+});
+
+/* ---------- Uhr & Taktgeber ---------- */
+function tick(){
+  const now=new Date(), t=hhmm(now);
+  $('#clock').textContent=t; $('#nightClock').textContent=t; $('#ringClock').textContent=t;
+  $('#today').textContent=now.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
+  const ms=now.getTime();
+  for(const a of alarms){
+    if(!a.enabled) continue;
+    const at=nextAt[a.id];
+    if(at==null){ nextAt[a.id]=computeNext(a); continue; }
+    if(ms>=at){
+      nextAt[a.id]=computeNext(a, ms+1000);
+      if(ms-at < 60*60*1000 && !ringing) ring(a);   // bis zu 1 Std verspätet trotzdem klingeln
+      else if(!a.days.length && !ringing){ a.enabled=false; save(); }
+    }
+  }
+  renderNext();
+}
+
+/* ---------- Start ---------- */
+recomputeAll();
+renderAlarms();
+loadSongs().then(renderAlarms);
+tick(); setInterval(tick,1000);
+initCloud();
+if('serviceWorker' in navigator && location.protocol!=='file:'){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
+})();
+</script>
+</body>
+</html>

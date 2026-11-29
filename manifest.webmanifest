@@ -1,0 +1,16 @@
+{
+  "name": "Wachmacher",
+  "short_name": "Wachmacher",
+  "description": "Wecker mit eigener Musik, der nur aus geht, wenn du das Handy schüttelst oder Liegestütze machst.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1226",
+  "theme_color": "#0f1226",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
