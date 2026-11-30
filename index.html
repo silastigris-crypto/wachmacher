@@ -66,6 +66,19 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
 .bigclock small{font-size:.32em;color:var(--muted);font-weight:500;letter-spacing:0;margin-left:.15em}
 .nextline{color:var(--muted)}
 .nextline b{color:var(--text);font-weight:600}
+/* Startszene: Jahreszeit + Tageszeit, Strichmännchen trainiert */
+.hero{position:relative;isolation:isolate;height:clamp(250px,68vw,300px);border-radius:24px;overflow:hidden;margin-top:6px;background:#141a3a;box-shadow:0 18px 40px -22px rgba(0,0,0,.7)}
+.hero canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0;display:block}
+.hero-content{position:relative;z-index:1;padding:18px 20px;display:flex;flex-direction:column;gap:4px;color:#fff;text-shadow:0 2px 14px rgba(10,12,40,.45);max-width:72%}
+.hero-greet{font-size:13px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;opacity:.9}
+.hero .bigclock{font-size:clamp(60px,19vw,104px)}
+.hero .nextline{color:rgba(255,255,255,.88);font-size:14px}
+.hero .nextline b{color:#fff}
+.hero.light .hero-content{color:#1d1a35;text-shadow:0 1px 10px rgba(255,255,255,.55)}
+.hero.light .nextline{color:rgba(29,26,53,.8)}
+.hero.light .nextline b{color:#1d1a35}
+.hero-tag{position:absolute;z-index:1;right:12px;top:12px;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:5px 10px;border-radius:99px;background:rgba(255,255,255,.16);color:#fff;backdrop-filter:blur(6px)}
+.hero.light .hero-tag{background:rgba(29,26,53,.12);color:#1d1a35}
 
 .btn{
   border:0;border-radius:999px;padding:12px 20px;font-weight:600;
@@ -298,8 +311,15 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
       <h1>Wach<span>macher</span></h1>
       <span class="eyebrow" id="today"></span>
     </div>
-    <div class="bigclock" id="clock">--:--</div>
-    <div class="nextline" id="nextline">Kein Wecker aktiv.</div>
+    <div class="hero" id="hero">
+      <canvas id="heroCanvas" aria-hidden="true"></canvas>
+      <div class="hero-content">
+        <div class="hero-greet" id="heroGreet">Guten Morgen</div>
+        <div class="bigclock" id="clock">--:--</div>
+        <div class="nextline" id="nextline">Kein Wecker aktiv.</div>
+      </div>
+      <div class="hero-tag" id="heroTag">Winter-Training</div>
+    </div>
     <div class="account" id="accountBar" hidden>
       <span class="who" id="accWho"></span>
       <span class="sync" id="syncState"><i></i><span id="syncText"></span></span>
@@ -1800,6 +1820,7 @@ $('#endNight').addEventListener('click',()=>{
 function tick(){
   const now=new Date(), t=hhmm(now);
   $('#clock').textContent=t; $('#nightClock').textContent=t; $('#ringClock').textContent=t;
+  if(now.getSeconds()===0 || $('#heroTag').dataset.init!=='1'){ scene.texts(); $('#heroTag').dataset.init='1'; }
   $('#today').textContent=now.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
   const ms=now.getTime();
   for(const a of alarms){
@@ -1819,6 +1840,199 @@ function tick(){
   }
   renderNext();
 }
+
+/* ---------- Startszene: Jahreszeit + Tageszeit + trainierendes Strichmännchen (Canvas) ---------- */
+const scene=(()=>{
+  const hero=$('#hero'), cv=$('#heroCanvas'), ctx=cv.getContext('2d');
+  const reduce=window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W=0,H=0, parts=[], puffs=[], stars=[], last=performance.now(), t=0, visible=true, override=null, lastSeason='';
+  const rnd=(a,b)=>a+Math.random()*(b-a);
+  const SEASON_NAME={winter:'Winter-Training',spring:'Frühlings-Training',summer:'Sommer-Training',autumn:'Herbst-Training'};
+  const season=m=> (m===11||m<=1)?'winter' : m<=4?'spring' : m<=7?'summer' : 'autumn';   // m: 0 = Januar
+  const phaseOf=h=> (h<5||h>=21)?'night' : h<8?'dawn' : h<17?'day' : 'dusk';
+  function now(){ const d=new Date(); const m=override?override.month:d.getMonth(); const h=override?override.hour:d.getHours()+d.getMinutes()/60; return {s:season(m), h, ph:phaseOf(h)}; }
+  const SKY={night:['#0a0f2e','#272259'], dawn:['#2d2a66','#f3a273'], day:['#5aa5e4','#d2ebfb'], dusk:['#2c2560','#ec7f6a']};
+  const SKY_WINTER_DAY=['#86b0da','#e9f2fa'];
+  const GROUND={winter:['#f6f9fe','#cfdcec'], spring:['#93d27f','#5c9f52'], summer:['#7cc35f','#4c963d'], autumn:['#dc9e4d','#a5622a']};
+  const TREE={winter:'#2f5b4c', spring:'#5aa15a', summer:'#3f8b3b', autumn:'#d0662c'};
+  const TINT={night:.48, dawn:.18, day:0, dusk:.22};
+
+  function resize(){
+    const r=hero.getBoundingClientRect(); if(!r.width) return;
+    const dpr=Math.min(2,window.devicePixelRatio||1);
+    W=r.width; H=r.height; cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0); seed();
+  }
+  function seed(){
+    const {s}=now(); lastSeason=s;
+    const n={winter:80,autumn:20,spring:18,summer:14}[s];
+    parts=Array.from({length:n},()=>newPart(s,true));
+    stars=Array.from({length:55},()=>({x:Math.random(),y:Math.random()*.6,r:rnd(.4,1.3),tw:rnd(0,6.3)}));
+  }
+  function newPart(s,init){
+    const p={x:rnd(0,W), y:init?rnd(-H*.2,H):rnd(-30,-6), rot:rnd(0,6.3), vr:rnd(-2,2), ph:rnd(0,6.3)};
+    if(s==='winter'){ p.r=rnd(1,3.2); p.vy=rnd(14,40); p.vx=rnd(-6,6); }
+    else if(s==='summer'){ p.r=rnd(1.2,2.4); p.vy=rnd(-3,3); p.vx=rnd(-6,6); if(init) p.y=rnd(H*.35,H*.85); }
+    else { p.r=rnd(3,5.5); p.vy=rnd(14,28); p.vx=rnd(-10,10); }
+    return p;
+  }
+  // Gelenk (Knie/Ellbogen) aus zwei Punkten und zwei Knochenlängen
+  function joint(a,b,L1,L2,sign){
+    let dx=b.x-a.x, dy=b.y-a.y, d=Math.hypot(dx,dy)||1e-3;
+    d=Math.max(Math.abs(L1-L2)+.01,Math.min(L1+L2-.01,d));
+    const ux=dx/Math.hypot(dx,dy), uy=dy/Math.hypot(dx,dy);
+    const x=(L1*L1-L2*L2+d*d)/(2*d), h=Math.sqrt(Math.max(0,L1*L1-x*x));
+    return {x:a.x+ux*x-uy*h*sign, y:a.y+uy*x+ux*h*sign};
+  }
+  const P=(x,y)=>({x,y}), add=(a,v,k)=>P(a.x+v.x*k,a.y+v.y*k), lerp=(a,b,k)=>P(a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k);
+
+  // Übungen: Hampelmann, Kniebeuge, Liegestütz (je 4 Wiederholungen)
+  const EX=[{n:'jack',per:.95,reps:4},{n:'squat',per:1.7,reps:4},{n:'push',per:1.9,reps:4}];
+  const CYCLE=EX.reduce((s,e)=>s+e.per*e.reps,0);
+  function pose(time,x0,gy,U){
+    let e=(time%CYCLE), ex=EX[0]; for(const x of EX){ if(e<x.per*x.reps){ex=x;break;} e-=x.per*x.reps; }
+    const p=(e%ex.per)/ex.per, s=.5-.5*Math.cos(2*Math.PI*p);
+    const f={face:-1, arms:[], legs:[]};
+    if(ex.n==='jack'){
+      f.face=0;
+      const hop=-U*.45*Math.abs(Math.sin(2*Math.PI*p)), spread=U*(.2+.85*s), leg=2.7*U;
+      const hip=P(x0, gy+hop-Math.sqrt(leg*leg-spread*spread));
+      for(const side of [-1,1]){ const foot=P(x0+side*spread,gy+hop); f.legs.push([hip,P((hip.x+foot.x)/2+side*.08*U,(hip.y+foot.y)/2),foot]); }
+      f.hip=hip; f.sh=P(x0,hip.y-1.9*U);
+      const a=(.12+.86*s)*Math.PI;
+      for(const side of [-1,1]){ const v=P(side*Math.sin(a),Math.cos(a)), el=add(f.sh,v,1.1*U); const v2=P(side*Math.sin(a+.12*s),Math.cos(a+.12*s)); f.arms.push([f.sh,el,add(el,v2,1.05*U)]); }
+      f.head=P(x0,f.sh.y-.85*U);
+    } else if(ex.n==='squat'){
+      const hip=P(x0+.95*U*s, gy-2.62*U+1.3*U*s);
+      for(const dx of [.18,-.18]){ const foot=P(x0+dx*U,gy); f.legs.push([hip,joint(hip,foot,1.35*U,1.35*U,1),foot]); }
+      const lean=.6*s, tv=P(-Math.sin(lean),-Math.cos(lean));
+      f.hip=hip; f.sh=add(hip,tv,1.9*U); f.head=add(f.sh,tv,.85*U);
+      const th=.15+1.4*s, v=P(-Math.sin(th),Math.cos(th));
+      for(const o of [0,.12]){ const s0=P(f.sh.x+o*U,f.sh.y); const el=add(s0,v,1.1*U); f.arms.push([s0,el,add(el,v,1.05*U)]); }
+    } else {
+      const hand=P(x0-1.35*U,gy), foot=P(x0+2.9*U,gy), sh=P(x0-1.25*U, gy-(2.05*U-1.3*U*s));
+      const hip=lerp(foot,sh,.5); f.hip=hip; f.sh=sh;
+      f.legs.push([hip,lerp(hip,foot,.5),foot]); f.legs.push([hip,lerp(hip,P(foot.x+.15*U,foot.y),.5),P(foot.x+.15*U,foot.y)]);
+      const bd=Math.hypot(sh.x-foot.x,sh.y-foot.y), dir=P((sh.x-foot.x)/bd,(sh.y-foot.y)/bd);
+      f.head=add(add(sh,dir,.75*U),P(0,-1),.25*U);
+      for(const o of [0,.14]){ const h2=P(hand.x+o*U,hand.y); f.arms.push([sh,joint(sh,h2,1.1*U,1.05*U,-1),h2]); }
+    }
+    return f;
+  }
+
+  function hillY(x,base,amp,freq,off){ return base+Math.sin(x*freq+off)*amp+Math.sin(x*freq*2.3+off*1.7)*amp*.4; }
+  function drawHill(base,amp,freq,off,color){
+    ctx.beginPath(); ctx.moveTo(0,H);
+    for(let x=0;x<=W+8;x+=8) ctx.lineTo(x,hillY(x,base,amp,freq,off));
+    ctx.lineTo(W,H); ctx.closePath(); ctx.fillStyle=color; ctx.fill();
+  }
+  function mix(c1,c2,k){ const a=parseInt(c1.slice(1),16), b=parseInt(c2.slice(1),16);
+    const r=Math.round(((a>>16)&255)*(1-k)+((b>>16)&255)*k), g=Math.round(((a>>8)&255)*(1-k)+((b>>8)&255)*k), bl=Math.round((a&255)*(1-k)+(b&255)*k);
+    return `rgb(${r},${g},${bl})`; }
+  function tree(x,y,h,s){
+    if(s==='winter'){
+      ctx.fillStyle='#4a3528'; ctx.fillRect(x-1.5,y-h*.18,3,h*.18);
+      for(let i=0;i<3;i++){ const ty=y-h*.15-i*h*.25, w=h*(.42-i*.1);
+        ctx.beginPath(); ctx.moveTo(x-w,ty); ctx.lineTo(x,ty-h*.42); ctx.lineTo(x+w,ty); ctx.closePath(); ctx.fillStyle=TREE.winter; ctx.fill();
+        ctx.beginPath(); ctx.moveTo(x-w*.45,ty-h*.22); ctx.lineTo(x,ty-h*.42); ctx.lineTo(x+w*.45,ty-h*.22); ctx.closePath(); ctx.fillStyle='#f4f8fd'; ctx.fill(); }
+    } else {
+      ctx.fillStyle='#5a3d28'; ctx.fillRect(x-1.8,y-h*.45,3.6,h*.45);
+      ctx.fillStyle=TREE[s]; ctx.beginPath(); ctx.arc(x,y-h*.62,h*.3,0,7); ctx.arc(x-h*.18,y-h*.5,h*.22,0,7); ctx.arc(x+h*.18,y-h*.5,h*.22,0,7); ctx.fill();
+      if(s==='spring'){ ctx.fillStyle='#f7b6cf'; for(let i=0;i<7;i++){ ctx.beginPath(); ctx.arc(x+Math.sin(i*2.1)*h*.28,y-h*.6+Math.cos(i*1.7)*h*.2,1.8,0,7); ctx.fill(); } }
+    }
+  }
+  function snowman(x,y,U){
+    ctx.fillStyle='#fbfdff'; ctx.strokeStyle='rgba(120,140,170,.45)'; ctx.lineWidth=1;
+    for(const [dy,r] of [[-.9,1],[-2.45,.72],[-3.55,.5]]){ ctx.beginPath(); ctx.arc(x,y+dy*U,r*U,0,7); ctx.fill(); ctx.stroke(); }
+    ctx.fillStyle='#ef7d2d'; ctx.beginPath(); ctx.moveTo(x-.05*U,y-3.6*U); ctx.lineTo(x-.75*U,y-3.5*U); ctx.lineTo(x-.05*U,y-3.42*U); ctx.fill();
+    ctx.fillStyle='#1d1a35'; for(const dx of [-.18,.18]){ ctx.beginPath(); ctx.arc(x+dx*U,y-3.75*U,.07*U,0,7); ctx.fill(); }
+    ctx.fillRect(x-.55*U,y-4.05*U,1.1*U,.14*U); ctx.fillRect(x-.36*U,y-4.75*U,.72*U,.72*U);
+    ctx.strokeStyle='#6b4a33'; ctx.lineWidth=1.6; ctx.beginPath(); ctx.moveTo(x+.6*U,y-2.5*U); ctx.lineTo(x+1.5*U,y-3.2*U); ctx.moveTo(x-.6*U,y-2.5*U); ctx.lineTo(x-1.4*U,y-2.9*U); ctx.stroke();
+  }
+
+  function draw(dt){
+    const {s,h,ph}=now();
+    if(s!==lastSeason) seed();
+    const light=ph==='day';
+    hero.classList.toggle('light',light);
+    // Himmel
+    const sk= (ph==='day'&&s==='winter') ? SKY_WINTER_DAY : SKY[ph];
+    const g=ctx.createLinearGradient(0,0,0,H*.85); g.addColorStop(0,sk[0]); g.addColorStop(1,sk[1]);
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+    // Sterne
+    if(ph==='night'||ph==='dusk'){ for(const st of stars){ const a=(ph==='night'?.9:.35)*(.55+.45*Math.sin(t*1.3+st.tw)); ctx.fillStyle=`rgba(255,255,255,${a})`; ctx.beginPath(); ctx.arc(st.x*W,st.y*H,st.r,0,7); ctx.fill(); } }
+    // Sonne oder Mond
+    if(ph==='night'){
+      const mx=W*.6, my=H*.2; ctx.fillStyle='rgba(255,246,214,.15)'; ctx.beginPath(); ctx.arc(mx,my,22,0,7); ctx.fill();
+      ctx.fillStyle='#fff6d6'; ctx.beginPath(); ctx.arc(mx,my,13,0,7); ctx.fill();
+      ctx.fillStyle=sk[0]; ctx.beginPath(); ctx.arc(mx+6,my-4,11,0,7); ctx.fill();
+    } else {
+      const k=Math.max(0,Math.min(1,(h-6)/14)), sx=W*(.12+.76*k), sy=H*(.62-.45*Math.sin(Math.PI*k));
+      const sg=ctx.createRadialGradient(sx,sy,2,sx,sy,48); sg.addColorStop(0,'rgba(255,236,170,.9)'); sg.addColorStop(1,'rgba(255,236,170,0)');
+      ctx.fillStyle=sg; ctx.beginPath(); ctx.arc(sx,sy,48,0,7); ctx.fill();
+      ctx.fillStyle=ph==='day'?'#fff3c4':'#ffd08a'; ctx.beginPath(); ctx.arc(sx,sy,14,0,7); ctx.fill();
+    }
+    // Hügel und Bäume
+    const gc=GROUND[s], gy=H*.84, U=H*.05;
+    drawHill(H*.62,10,.012,1.2,mix(sk[1],gc[1],.45));
+    drawHill(H*.72,8,.017,4.1,mix(sk[1],gc[1],.75));
+    for(const [fx,sz] of [[.06,.2],[.16,.15],[.27,.22],[.44,.14],[.93,.17]]) tree(W*fx,hillY(W*fx,H*.72,8,.017,4.1)+3,H*sz,s);
+    const fg=ctx.createLinearGradient(0,gy-6,0,H); fg.addColorStop(0,gc[0]); fg.addColorStop(1,gc[1]);
+    ctx.beginPath(); ctx.moveTo(0,H); for(let x=0;x<=W+8;x+=8) ctx.lineTo(x,gy+Math.sin(x*.02)*1.5-(x<W*.35?Math.sin(x/(W*.35)*Math.PI)*6:0)); ctx.lineTo(W,H); ctx.closePath(); ctx.fillStyle=fg; ctx.fill();
+    if(s==='winter') snowman(W*.52,gy+1,U*.62);
+    if(s==='spring'||s==='summer'){ for(let i=0;i<12;i++){ const fx=(i*97%100)/100*W; ctx.fillStyle=['#ffd35c','#ff8fb3','#ffffff'][i%3]; ctx.beginPath(); ctx.arc(fx,gy+6+(i*37%14),1.8,0,7); ctx.fill(); } }
+    // Nacht-Schleier über der Landschaft
+    if(TINT[ph]){ ctx.fillStyle=`rgba(8,10,40,${TINT[ph]})`; ctx.fillRect(0,H*.55,W,H*.45); }
+    // Strichmännchen
+    const x0=W*.78, f=pose(reduce?.4:t,x0,gy,U);
+    const col= ph==='day' ? '#1f1c36' : '#f2eeff';
+    ctx.lineCap='round'; ctx.lineJoin='round'; ctx.strokeStyle=col; ctx.lineWidth=Math.max(2.2,U*.3);
+    const poly=pts=>{ ctx.beginPath(); ctx.moveTo(pts[0].x,pts[0].y); for(const q of pts.slice(1)) ctx.lineTo(q.x,q.y); ctx.stroke(); };
+    for(const l of f.legs) poly(l);
+    poly([f.hip,f.sh]);
+    for(const a of f.arms) poly(a);
+    ctx.fillStyle=col; ctx.beginPath(); ctx.arc(f.head.x,f.head.y,U*.55,0,7); ctx.fill();
+    if(s==='winter'||s==='autumn'){   // Schal (flattert) und im Winter eine Mütze
+      const sc= s==='winter'?'#e4524b':'#e0892f';
+      ctx.strokeStyle=sc; ctx.lineWidth=Math.max(2,U*.26);
+      const n=lerp(f.sh,f.head,.32), wv=Math.sin(t*9)*U*.18;
+      poly([P(n.x-U*.28,n.y),P(n.x+U*.28,n.y)]); poly([n,P(n.x+U*.75,n.y+U*.25+wv),P(n.x+U*1.25,n.y+U*.15-wv)]);
+      if(s==='winter'){ ctx.fillStyle=sc; ctx.beginPath(); ctx.arc(f.head.x,f.head.y-U*.08,U*.58,Math.PI,0); ctx.fill(); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(f.head.x,f.head.y-U*.68,U*.2,0,7); ctx.fill(); }
+    }
+    // Atemwölkchen im Winter
+    if(s==='winter' && !reduce){
+      if(Math.random()<dt*.9) puffs.push({x:f.head.x-U*.6,y:f.head.y+U*.1,a:.7,r:U*.18});
+      for(const q of puffs){ q.x-=dt*U*1.2; q.y-=dt*U*.5; q.r+=dt*U*.5; q.a-=dt*.55; ctx.fillStyle=`rgba(255,255,255,${Math.max(0,q.a)})`; ctx.beginPath(); ctx.arc(q.x,q.y,q.r,0,7); ctx.fill(); }
+      puffs=puffs.filter(q=>q.a>0);
+    }
+    // Schnee, Blätter, Blüten oder Glühwürmchen
+    for(const p of parts){
+      if(!reduce){ p.y+=p.vy*dt; p.x+=(p.vx+Math.sin(t*1.5+p.ph)*10)*dt; p.rot+=p.vr*dt; }
+      if(p.y>H+8||p.x<-12||p.x>W+12){ Object.assign(p,newPart(s,false)); if(s==='summer'){p.y=rnd(H*.35,H*.85);p.x=rnd(0,W);} }
+      if(s==='winter'){ ctx.fillStyle='rgba(255,255,255,.9)'; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,7); ctx.fill(); }
+      else if(s==='summer'){ if(ph==='night'||ph==='dusk'){ const a=.4+.6*Math.abs(Math.sin(t*2+p.ph)); ctx.fillStyle=`rgba(255,240,140,${a})`; ctx.beginPath(); ctx.arc(p.x,p.y,p.r*1.3,0,7); ctx.fill(); } else { ctx.fillStyle='rgba(255,255,255,.75)'; ctx.beginPath(); ctx.arc(p.x,p.y,p.r*.8,0,7); ctx.fill(); } }
+      else { ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot); ctx.fillStyle= s==='autumn' ? ['#e2702f','#c9462c','#e9a93a'][Math.floor(p.ph)%3] : '#f6b2cb'; ctx.beginPath(); ctx.ellipse(0,0,p.r,p.r*.55,0,0,7); ctx.fill(); ctx.restore(); }
+    }
+  }
+  function frame(ts){
+    requestAnimationFrame(frame);
+    const dt=Math.min(.05,(ts-last)/1000); last=ts;
+    if(!visible || document.hidden) return;
+    if(document.querySelector('.layer:not([hidden]), .sheet-bg:not([hidden])')) return; // spart Akku (z. B. im Nachtmodus)
+    if(reduce && t>0 && Math.floor(ts/30000)===Math.floor((ts-dt*1000)/30000)) return;
+    t+=dt; if(!W) resize(); if(W) draw(dt);
+  }
+  function texts(){
+    const {s,h}=now();
+    $('#heroGreet').textContent = h<5?'Gute Nacht' : h<11?'Guten Morgen' : h<17?'Hallo' : h<22?'Guten Abend' : 'Gute Nacht';
+    $('#heroTag').textContent = SEASON_NAME[s];
+  }
+  if('ResizeObserver' in window) new ResizeObserver(resize).observe(hero); else addEventListener('resize',resize);
+  if('IntersectionObserver' in window) new IntersectionObserver(es=>{ visible=es[0].isIntersecting; }).observe(hero);
+  requestAnimationFrame(ts=>{ last=ts; requestAnimationFrame(frame); });
+  return {texts, set(month,hour){ override={month,hour}; seed(); texts(); }, clear(){ override=null; seed(); texts(); }};
+})();
+window.__scene=scene; // nur zum Testen verschiedener Jahres-/Tageszeiten
 
 /* ---------- Start ---------- */
 fillFindSelect();
