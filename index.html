@@ -157,6 +157,27 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
 .gentle-row .btn{align-self:flex-start}
 .meta .gentle{color:#f7b98a}
 .stepper{display:flex;align-items:center;gap:12px}
+.lbl-hint{font-weight:400;opacity:.8}
+.tasks{display:flex;flex-direction:column;gap:8px}
+.taskrow{border:1px solid var(--line);border-radius:14px;background:var(--night);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.taskrow.on{border-color:var(--sun)}
+.taskhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.taskhead > div{display:flex;flex-direction:column;min-width:0}
+.taskhead b{font-family:var(--font-display);font-size:17px}
+.taskhead span{color:var(--muted);font-size:12px}
+.taskset{display:flex;flex-direction:column;gap:8px}
+.chips button small{display:block;font-weight:400;font-size:11px;opacity:.75}
+/* Matheaufgabe */
+.math-ui{display:flex;flex-direction:column;align-items:center;gap:14px;width:100%;max-width:360px}
+.math-q{font-family:var(--font-display);font-weight:800;font-size:clamp(40px,12vw,58px);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.math-a{min-width:6ch;min-height:64px;padding:8px 16px;border-radius:16px;border:2px solid var(--line);background:var(--panel);font-family:var(--font-display);font-weight:700;font-size:40px;text-align:center;font-variant-numeric:tabular-nums}
+.math-a.wrong{border-color:var(--alert);animation:wob .35s}
+.math-a.right{border-color:var(--ok)}
+@keyframes wob{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+.keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%}
+.keypad button{min-height:58px;border-radius:14px;border:1px solid var(--line);background:var(--panel);font-family:var(--font-display);font-weight:700;font-size:26px}
+.keypad button.ok{background:linear-gradient(135deg,var(--sun),var(--sun2));color:#2a1406;border:0;font-size:20px}
+.math-prog{color:var(--muted);font-variant-numeric:tabular-nums}
 .stepper output{font-family:var(--font-display);font-weight:700;font-size:28px;min-width:2.5ch;text-align:center;font-variant-numeric:tabular-nums}
 .sheet-actions{display:flex;gap:10px;flex-wrap:wrap}
 .sheet-actions .btn{flex:1}
@@ -357,31 +378,56 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
       </div>
     </div>
     <div class="field">
-      <span class="lbl">Ausschalten nur mit</span>
-      <div class="seg" id="edMode">
-        <button type="button" data-mode="shake" aria-pressed="true"><b>Schütteln</b><span>Handy X-mal schütteln</span></button>
-        <button type="button" data-mode="pushups" aria-pressed="false"><b>Liegestütze</b><span>KI zählt per Kamera</span></button>
+      <span class="lbl">Aufgaben zum Ausschalten <span class="lbl-hint">(jede einzeln an/aus, Reihenfolge wie hier)</span></span>
+      <div class="tasks">
+        <div class="taskrow">
+          <div class="taskhead">
+            <div><b>Schütteln</b><span>Handy kräftig schütteln</span></div>
+            <label class="switch"><input type="checkbox" id="tkShakeOn" aria-label="Schütteln an/aus"><span></span></label>
+          </div>
+          <div class="taskset" id="tkShakeSet">
+            <span class="lbl">Wie oft?</span>
+            <div class="stepper"><button type="button" class="iconbtn" data-step="shake" data-dir="-1" aria-label="Weniger schütteln">−</button><output id="tkShakeCount">20</output><button type="button" class="iconbtn" data-step="shake" data-dir="1" aria-label="Mehr schütteln">+</button></div>
+          </div>
+        </div>
+        <div class="taskrow">
+          <div class="taskhead">
+            <div><b>Liegestütze</b><span>KI zählt per Kamera</span></div>
+            <label class="switch"><input type="checkbox" id="tkPushOn" aria-label="Liegestütze an/aus"><span></span></label>
+          </div>
+          <div class="taskset" id="tkPushSet">
+            <span class="lbl">Wie viele?</span>
+            <div class="stepper"><button type="button" class="iconbtn" data-step="pushups" data-dir="-1" aria-label="Weniger Liegestütze">−</button><output id="tkPushCount">10</output><button type="button" class="iconbtn" data-step="pushups" data-dir="1" aria-label="Mehr Liegestütze">+</button></div>
+          </div>
+        </div>
+        <div class="taskrow">
+          <div class="taskhead">
+            <div><b>Gegenstand finden</b><span>Foto-KI prüft, ob er es ist</span></div>
+            <label class="switch"><input type="checkbox" id="tkFindOn" aria-label="Gegenstand finden an/aus"><span></span></label>
+          </div>
+          <div class="taskset" id="tkFindSet">
+            <label class="lbl" for="edFindObj">Welcher Gegenstand?</label>
+            <select id="edFindObj"></select>
+          </div>
+        </div>
+        <div class="taskrow">
+          <div class="taskhead">
+            <div><b>Matheaufgaben</b><span>Kopfrechnen, bis es stimmt</span></div>
+            <label class="switch"><input type="checkbox" id="tkMathOn" aria-label="Matheaufgaben an/aus"><span></span></label>
+          </div>
+          <div class="taskset" id="tkMathSet">
+            <span class="lbl">Wie viele Aufgaben?</span>
+            <div class="stepper"><button type="button" class="iconbtn" data-step="math" data-dir="-1" aria-label="Weniger Aufgaben">−</button><output id="tkMathCount">3</output><button type="button" class="iconbtn" data-step="math" data-dir="1" aria-label="Mehr Aufgaben">+</button></div>
+            <span class="lbl">Schwierigkeit</span>
+            <div class="chips" id="tkMathLevel">
+              <button type="button" data-level="1" aria-pressed="false">Leicht <small>23 + 48</small></button>
+              <button type="button" data-level="2" aria-pressed="true">Mittel <small>7 × 14</small></button>
+              <button type="button" data-level="3" aria-pressed="false">Schwer <small>27 × 36</small></button>
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
-    <div class="field">
-      <span class="lbl" id="edCountLbl">Wie oft schütteln?</span>
-      <div class="stepper">
-        <button type="button" class="iconbtn" id="edMinus" aria-label="Weniger">−</button>
-        <output id="edCount">20</output>
-        <button type="button" class="iconbtn" id="edPlus" aria-label="Mehr">+</button>
-      </div>
-    </div>
-    <div class="field">
-      <span class="lbl">Danach noch</span>
-      <div class="seg" id="edExtra">
-        <button type="button" data-extra="none" aria-pressed="true"><b>Nichts</b><span>Wecker ist dann aus</span></button>
-        <button type="button" data-extra="find" aria-pressed="false"><b>Gegenstand finden</b><span>Foto-KI prüft, ob er es ist</span></button>
-      </div>
-      <div id="edFindRow" class="gentle-row" hidden>
-        <label class="lbl" for="edFindObj">Welcher Gegenstand?</label>
-        <select id="edFindObj"></select>
-        <p class="gentle-note">Nach der ersten Aufgabe musst du den Gegenstand in der Wohnung suchen und mit der Kamera filmen. Die KI erkennt ihn direkt auf dem Handy, auch ohne Internet. Hast du ihn nicht, kannst du zweimal einen anderen wählen.</p>
-      </div>
+      <p class="gentle-note" id="tkNone" hidden>Keine Aufgabe an: Der Wecker geht dann mit einem Tipp aus.</p>
     </div>
     <div class="sheet-actions">
       <button type="button" class="btn danger ghost" id="edDelete">Löschen</button>
@@ -474,6 +520,18 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
     <div class="depth">
       <div class="bar"><i id="depthBar"></i></div>
       <div class="legend"><span>oben</span><span>tief genug</span></div>
+    </div>
+  </div>
+
+  <div id="mathUI" class="math-ui" hidden>
+    <div class="math-prog" id="mathProg">Aufgabe 1 von 3</div>
+    <div class="math-q" id="mathQ">23 + 48 =</div>
+    <div class="math-a" id="mathA" aria-live="polite"></div>
+    <div class="keypad" id="mathPad">
+      <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+      <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+      <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+      <button type="button" data-k="del" aria-label="Löschen">⌫</button><button type="button" data-k="0">0</button><button type="button" data-k="ok" class="ok">OK</button>
     </div>
   </div>
 
@@ -831,12 +889,27 @@ function daysText(a){
   if(s.join()==='0,6') return 'Wochenende';
   return DAYS.filter(x=>a.days.includes(x.d)).map(x=>x.s).join(' ');
 }
-function taskText(a){
-  const t = a.mode==='pushups' ? `${a.count} Liegestütze` : `${a.count}× schütteln`;
-  if(a.extra!=='find') return t;
-  const o=FIND_OBJECTS.find(x=>x.id===a.findObj);
-  return `${t} + ${o ? o.short+' finden' : 'Gegenstand finden'}`;
+/* Aufgaben pro Wecker: jede einzeln an/aus. Ältere Wecker (mode/count/extra) werden hier übersetzt. */
+function defaultTasks(){ return {shake:{on:true,count:20}, pushups:{on:false,count:10}, find:{on:false,obj:'random'}, math:{on:false,count:3,level:2}}; }
+function tasksOf(a){
+  const d=defaultTasks();
+  if(a && a.tasks){ for(const k in d) d[k]={...d[k],...(a.tasks[k]||{})}; return d; }
+  if(!a) return d;
+  const push=a.mode==='pushups';
+  d.shake.on=!push; if(!push && a.count) d.shake.count=a.count;
+  d.pushups.on=push; if(push && a.count) d.pushups.count=a.count;
+  d.find.on=a.extra==='find'; d.find.obj=a.findObj||'random';
+  return d;
 }
+function taskList(a){
+  const t=tasksOf(a), out=[];
+  if(t.shake.on) out.push(`${t.shake.count}× schütteln`);
+  if(t.pushups.on) out.push(`${t.pushups.count} Liegestütze`);
+  if(t.find.on){ const o=FIND_OBJECTS.find(x=>x.id===t.find.obj); out.push(o ? o.short+' finden' : 'Gegenstand finden'); }
+  if(t.math.on) out.push(`${t.math.count} ${t.math.count===1?'Matheaufgabe':'Matheaufgaben'}`);
+  return out;
+}
+function taskText(a){ const l=taskList(a); return l.length ? l.join(' + ') : 'ohne Aufgabe'; }
 function songName(id){ const s=songs.find(x=>x.id===id); return s? s.name : 'Standard-Weckton'; }
 
 /* ---------- Anzeige ---------- */
@@ -952,7 +1025,9 @@ $('#fileInput').addEventListener('change',async e=>{
 let editing=null; // Kopie
 function openEditor(id){
   const src = id ? alarms.find(a=>a.id===id) : null;
-  editing = src ? {gentle:false,gentleMin:30,extra:'none',findObj:'random',...src,days:[...src.days]} : {id:uid(),time:'06:30',days:[],label:'',songId:songs[0]?.id||null,mode:'shake',count:20,enabled:true,gentle:false,gentleMin:30,extra:'none',findObj:'random',_new:true};
+  editing = src ? {gentle:false,gentleMin:30,...src,days:[...src.days],tasks:tasksOf(src)} : {id:uid(),time:'06:30',days:[],label:'',songId:songs[0]?.id||null,enabled:true,gentle:false,gentleMin:30,tasks:defaultTasks(),_new:true};
+  // alte Felder entfernen, ab jetzt gilt nur noch "tasks"
+  delete editing.mode; delete editing.count; delete editing.extra; delete editing.findObj;
   $('#edTitle').textContent = src ? 'Wecker bearbeiten' : 'Neuer Wecker';
   $('#edTime').value=editing.time; $('#edLabel').value=editing.label;
   $('#edDelete').hidden=!src;
@@ -970,15 +1045,18 @@ function renderEditorBits(){
     b.addEventListener('click',()=>{ const i=editing.days.indexOf(d.d); i>=0?editing.days.splice(i,1):editing.days.push(d.d); renderEditorBits(); });
     days.appendChild(b);
   }
-  document.querySelectorAll('#edMode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===editing.mode));
-  $('#edCountLbl').textContent = editing.mode==='pushups' ? 'Wie viele Liegestütze?' : 'Wie oft schütteln?';
-  $('#edCount').textContent=editing.count;
+  const tk=editing.tasks;
+  const rows=[['shake','#tkShakeOn','#tkShakeSet'],['pushups','#tkPushOn','#tkPushSet'],['find','#tkFindOn','#tkFindSet'],['math','#tkMathOn','#tkMathSet']];
+  for(const [k,on,set] of rows){ $(on).checked=!!tk[k].on; $(set).hidden=!tk[k].on; $(on).closest('.taskrow').classList.toggle('on',!!tk[k].on); }
+  $('#tkShakeCount').textContent=tk.shake.count;
+  $('#tkPushCount').textContent=tk.pushups.count;
+  $('#tkMathCount').textContent=tk.math.count;
+  $('#edFindObj').value=tk.find.obj||'random';
+  document.querySelectorAll('#tkMathLevel button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.level===tk.math.level));
+  $('#tkNone').hidden = rows.some(([k])=>tk[k].on);
   document.querySelectorAll('#edWake button').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.wake==='gentle')===!!editing.gentle));
   $('#edGentleRow').hidden=!editing.gentle;
   document.querySelectorAll('#edGentleMin button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.min===editing.gentleMin));
-  document.querySelectorAll('#edExtra button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.extra===(editing.extra||'none')));
-  $('#edFindRow').hidden = editing.extra!=='find';
-  $('#edFindObj').value = editing.findObj||'random';
   const t=$('#edTime').value||editing.time||'06:30';
   const [hh,mm]=t.split(':').map(Number); const st=new Date(2000,0,1,hh,mm-editing.gentleMin);
   $('#edGentleNote').textContent=`Ab ${hhmm(st)} alle 5 Minuten ein leiser Klang, jedes Mal etwas voller. Der Bildschirm wird langsam hell wie ein Sonnenaufgang. Um ${t} klingelt der Wecker, dann mit einer sanften Melodie statt Piepen (falls kein Lied gewählt ist).`;
@@ -987,19 +1065,21 @@ function readEditor(){
   editing.time=$('#edTime').value||'06:30';
   editing.label=$('#edLabel').value.trim();
   editing.songId=$('#edSong').value||null;
-  editing.findObj=$('#edFindObj').value||'random';
+  editing.tasks.find.obj=$('#edFindObj').value||'random';
 }
 // Gegenstand-Auswahl füllen
 function fillFindSelect(){ const sel=$('#edFindObj'); sel.textContent=''; sel.append(new Option('Zufällig (jeden Morgen anders)','random')); for(const o of FIND_OBJECTS) sel.append(new Option(o.short,o.id)); }
-document.querySelectorAll('#edExtra button').forEach(b=>b.addEventListener('click',()=>{ editing.extra=b.dataset.extra; renderEditorBits(); }));
-document.querySelectorAll('#edMode button').forEach(b=>b.addEventListener('click',()=>{
-  const was=editing.mode; editing.mode=b.dataset.mode;
-  if(was!==editing.mode) editing.count = editing.mode==='pushups'?10:20;
-  renderEditorBits();
+// Aufgaben-Schalter: jede Aufgabe einzeln an/aus
+for(const [k,on] of [['shake','#tkShakeOn'],['pushups','#tkPushOn'],['find','#tkFindOn'],['math','#tkMathOn']]){
+  $(on).addEventListener('change',()=>{ readEditor(); editing.tasks[k].on=$(on).checked; renderEditorBits(); });
+}
+// Plus/Minus: Schütteln in 5er-Schritten, Liegestütze und Matheaufgaben in 1er-Schritten
+const STEP_RULES={shake:{st:5,min:5,max:200}, pushups:{st:1,min:1,max:100}, math:{st:1,min:1,max:10}};
+document.querySelectorAll('.stepper [data-step]').forEach(b=>b.addEventListener('click',()=>{
+  const k=b.dataset.step, r=STEP_RULES[k], t=editing.tasks[k];
+  t.count=Math.min(r.max,Math.max(r.min,t.count+(+b.dataset.dir)*r.st)); renderEditorBits();
 }));
-const step = dir => { const st = editing.mode==='pushups'?1:5; editing.count=Math.min(200,Math.max(st,editing.count+dir*st)); renderEditorBits(); };
-$('#edMinus').addEventListener('click',()=>step(-1));
-$('#edPlus').addEventListener('click',()=>step(1));
+document.querySelectorAll('#tkMathLevel button').forEach(b=>b.addEventListener('click',()=>{ editing.tasks.math.level=+b.dataset.level; renderEditorBits(); }));
 function closeEditor(){ $('#editorBg').hidden=true; editing=null; }
 $('#edCancel').addEventListener('click',closeEditor);
 $('#editorBg').addEventListener('click',e=>{ if(e.target.id==='editorBg') closeEditor(); });
@@ -1151,8 +1231,8 @@ function ring(a){
   preview.pause();
   $('#ringLabel').textContent=a.label||'Wecker';
   $('#ringSong').textContent='♪ '+songName(a.songId);
-  $('#ringHint').textContent = (a.mode==='pushups' ? `Ausschalten geht nur mit ${a.count} Liegestützen` : `Ausschalten geht nur, wenn du das Handy ${a.count}-mal schüttelst`)
-    + (a.extra==='find' ? ' und danach einen Gegenstand findest.' : '.');
+  const tl=taskList(a);
+  $('#ringHint').textContent = tl.length ? `Zum Ausschalten: ${tl.join(', dann ')}.` : 'Tippe zum Ausschalten.';
   $('#ring').hidden=false;
   startSound(a);
   keepAwake();
@@ -1161,37 +1241,114 @@ function ring(a){
 let blink=null;
 function titleBlink(on){ clearInterval(blink); if(on){ let f=false; blink=setInterval(()=>{document.title=(f=!f)?'⏰ AUFSTEHEN!':'Wachmacher'},800);} else document.title='Wachmacher'; }
 
+// iOS: Erlaubnis für den Bewegungssensor muss direkt im Tipp angefragt werden.
+// Wird auch für die "Stattdessen schütteln"-Notlösung bei Kamera-Aufgaben gebraucht.
+function askMotion(a){
+  const t=tasksOf(a);
+  if((t.shake.on||t.pushups.on||t.find.on) && window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission==='function'){
+    return DeviceMotionEvent.requestPermission().catch(()=>'denied');
+  }
+  return null;
+}
 $('#ringStop').addEventListener('click',()=>{
   const a=ringing; if(!a) return;
-  // iOS: Erlaubnis für Bewegungssensor muss direkt im Tipp angefragt werden
-  let motionPerm=null;
-  if(a.mode==='shake' && window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission==='function'){
-    motionPerm=DeviceMotionEvent.requestPermission().catch(()=>'denied');
-  }
+  chMotionPerm=askMotion(a);
   $('#ring').hidden=true;
-  if(a.mode==='pushups') startPushups(a.count); else startShake(a.count, motionPerm);
+  runChain(a);
 });
 
-/* Aufgaben-Kette: erst Schütteln/Liegestütze, danach evtl. "Gegenstand finden" */
-let chSummary=[], chFindDone=false;
-function resetChain(){ chSummary=[]; chFindDone=false; }
+/* Aufgaben-Kette: alle eingeschalteten Aufgaben nacheinander (Schütteln → Liegestütze → Gegenstand → Mathe) */
+let chQueue=[], chSummary=[], chMotionPerm=null;
+function resetChain(){ chQueue=[]; chSummary=[]; }
+function runChain(a){
+  const t=tasksOf(a);
+  chQueue=['shake','pushups','find','math'].filter(k=>t[k].on);
+  chSummary=[];
+  nextStep();
+}
+function nextStep(){
+  const a=ringing; if(!a) return;
+  const k=chQueue.shift(), t=tasksOf(a);
+  if(!k){ finish(); return; }                       // keine (weitere) Aufgabe → aus
+  if(k==='shake') startShake(t.shake.count, chMotionPerm);
+  else if(k==='pushups') startPushups(t.pushups.count);
+  else if(k==='find') startFind(t.find.obj||'random', obj=>stepDone(null, `${obj.short} gefunden`));
+  else if(k==='math') startMath(t.math.count, t.math.level);
+}
 function stepDone(reps,what){
-  chSummary.push(`${reps} ${what}`);
-  const a=ringing;
-  if(a && a.extra==='find' && !chFindDone){
-    chFindDone=true;
+  chSummary.push(reps==null ? what : `${reps} ${what}`);
+  if(chQueue.length){
     try{navigator.vibrate&&navigator.vibrate(80)}catch{}
-    setTimeout(()=>startFind(a.findObj||'random', obj=>{ chSummary.push(`${obj.short} gefunden`); finish(); }),700);
+    stopChallenge();
+    $('#chTitle').textContent='Geschafft! Nächste Aufgabe…'; $('#chText').textContent='';
+    setTimeout(nextStep,900);
     return;
   }
   finish();
+}
+
+/* ---------- Matheaufgaben ---------- */
+function makeProblem(level){
+  const r=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+  let a,b,op;
+  if(level===1){                       // leicht: zweistellig plus/minus
+    if(Math.random()<.5){ op='+'; a=r(12,59); b=r(12,49); } else { op='−'; a=r(30,99); b=r(11,a-5); }
+  } else if(level===2){                // mittel: kleines Einmaleins mit Zehnern, dreistellig plus/minus
+    const k=r(0,2);
+    if(k===0){ op='×'; a=r(3,9); b=r(12,19); }
+    else if(k===1){ op='+'; a=r(45,189); b=r(36,149); }
+    else { op='−'; a=r(120,250); b=r(35,a-20); }
+  } else {                             // schwer: zweistellig mal zweistellig, große Summen
+    if(Math.random()<.6){ op='×'; a=r(12,39); b=r(12,29); } else { op='+'; a=r(234,789); b=r(167,689); }
+  }
+  const ans = op==='+' ? a+b : op==='−' ? a-b : a*b;
+  return {text:`${a} ${op} ${b} =`, ans};
+}
+window.__mathTest={makeProblem}; // nur zum Testen
+function startMath(count, level){
+  stopChallenge();
+  $('#challenge').hidden=false;
+  for(const s of ['#shakeUI','#pushUI','#findUI','#tapBtn','#fallbackBtn']) $(s).hidden=true;
+  $('#mathUI').hidden=false;
+  $('#chTitle').textContent='Kopfrechnen!';
+  $('#chText').textContent='Rechne richtig. Bei einem Fehler gibt es eine neue Aufgabe.';
+  let i=0, p=makeProblem(level), input='', busy=false;
+  const ansEl=$('#mathA');
+  const show=()=>{ $('#mathProg').textContent=`Aufgabe ${i+1} von ${count}`; $('#mathQ').textContent=p.text; ansEl.textContent=input; ansEl.className='math-a'; };
+  show();
+  const press=k=>{
+    if(busy) return;
+    if(k==='del'){ input=input.slice(0,-1); show(); return; }
+    if(k==='ok'){
+      if(!input) return;
+      busy=true;
+      if(+input===p.ans){
+        ansEl.className='math-a right';
+        try{navigator.vibrate&&navigator.vibrate(30)}catch{}
+        i++;
+        if(i>=count){ setTimeout(()=>stepDone(count, count===1?'Matheaufgabe':'Matheaufgaben'),400); return; }
+        setTimeout(()=>{ p=makeProblem(level); input=''; busy=false; show(); },400);
+      } else {
+        ansEl.className='math-a wrong';
+        try{navigator.vibrate&&navigator.vibrate([40,40,40])}catch{}
+        setTimeout(()=>{ p=makeProblem(level); input=''; busy=false; show(); },700);
+      }
+      return;
+    }
+    if(/^\d$/.test(k) && input.length<6){ input+=k; show(); }
+  };
+  const onPad=e=>{ const b=e.target.closest('button[data-k]'); if(b) press(b.dataset.k); };
+  const onKey=e=>{ if(/^\d$/.test(e.key)) press(e.key); else if(e.key==='Backspace') press('del'); else if(e.key==='Enter') press('ok'); };
+  $('#mathPad').addEventListener('click',onPad);
+  document.addEventListener('keydown',onKey);
+  chCleanup.push(()=>{ $('#mathPad').removeEventListener('click',onPad); document.removeEventListener('keydown',onKey); $('#mathUI').hidden=true; });
 }
 function finish(){
   const a=ringing;
   stopChallenge(); stopSound(); titleBlink(false);
   $('#challenge').hidden=true; $('#ring').hidden=true;
   $('#doneTime').textContent=DAYNAME[new Date().getDay()]+' · '+hhmm(new Date());
-  $('#doneText').textContent=`${chSummary.join(' + ')} geschafft. Du bist wach.`;
+  $('#doneText').textContent = chSummary.length ? `${chSummary.join(' + ')} geschafft. Du bist wach.` : 'Wecker aus. Hab einen guten Tag!';
   $('#done').hidden=false;
   if(navigator.vibrate) navigator.vibrate([80,60,80]);
   ringing=null;
@@ -1257,15 +1414,12 @@ function gentleTick(){
 $('#dawnWake').addEventListener('click',()=>{
   const g=gentle; if(!g) return;
   const a=g.a;
-  let motionPerm=null;
-  if(a.mode==='shake' && window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission==='function'){
-    motionPerm=DeviceMotionEvent.requestPermission().catch(()=>'denied');
-  }
+  chMotionPerm=askMotion(a);
   if(!a._test) skipOccurrence(a.id,g.end);
   stopGentle();
   ringing=a; resetChain();
   if(!a._test) store.set('wm.ringing',{a, since:Date.now()});
-  if(a.mode==='pushups') startPushups(a.count); else startShake(a.count, motionPerm);
+  runChain(a);
 });
 
 /* ---------- Aufgabe: gemeinsame Anzeige ---------- */
@@ -1632,8 +1786,8 @@ $('#startNight').addEventListener('click',async()=>{
   nightOn=true; $('#night').hidden=false; $('#night').classList.remove('dim');
   keepAwake();
   try{ document.documentElement.requestFullscreen && await document.documentElement.requestFullscreen(); }catch{}
-  if(alarms.some(a=>a.enabled&&a.mode==='pushups')) loadPose().catch(()=>{}); // KI schon vorladen
-  if(alarms.some(a=>a.enabled&&a.extra==='find')) loadDetector().catch(()=>{});
+  if(alarms.some(a=>a.enabled&&tasksOf(a).pushups.on)) loadPose().catch(()=>{}); // KI schon vorladen
+  if(alarms.some(a=>a.enabled&&tasksOf(a).find.on)) loadDetector().catch(()=>{});
 });
 $('#night').addEventListener('click',e=>{ if(e.target.id==='endNight') return; $('#night').classList.toggle('dim'); keepAwake(); });
 $('#endNight').addEventListener('click',()=>{
