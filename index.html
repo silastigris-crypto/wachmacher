@@ -149,6 +149,13 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
 .seg button b{font-family:var(--font-display);font-size:17px}
 .seg button span{color:var(--muted);font-size:12px}
 .seg button[aria-pressed=true]{border-color:var(--sun);box-shadow:inset 0 0 0 1px var(--sun)}
+.gentle-row{display:flex;flex-direction:column;gap:10px;margin-top:6px;padding:14px;border-radius:14px;background:var(--night);border:1px solid var(--line)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chips button{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:8px 14px;font-weight:600;font-size:14px}
+.chips button[aria-pressed=true]{background:var(--sun);color:#2a1406;border-color:var(--sun)}
+.gentle-note{margin:0;color:var(--muted);font-size:13px}
+.gentle-row .btn{align-self:flex-start}
+.meta .gentle{color:#f7b98a}
 .stepper{display:flex;align-items:center;gap:12px}
 .stepper output{font-family:var(--font-display);font-weight:700;font-size:28px;min-width:2.5ch;text-align:center;font-variant-numeric:tabular-nums}
 .sheet-actions{display:flex;gap:10px;flex-wrap:wrap}
@@ -168,6 +175,16 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:99px;border:1px solid #23264a;font-size:13px}
 .pill i{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
 .pill.warn i{background:var(--alert)}
+
+/* Sanftes Wecken: Himmel wird von Nachtblau über Rot/Orange zu warmem Hellgelb */
+#dawn{background:#05060f;color:#e8e4ff;overflow:hidden}
+#dawn > *:not(.dawn-sky){position:relative;z-index:1}
+.dawn-sky{position:absolute;inset:0;z-index:0;transition:background 4s linear}
+#dawn .bigclock{font-size:clamp(76px,26vw,170px);color:rgba(255,248,235,.92);text-shadow:0 2px 18px rgba(40,10,30,.35)}
+.dawn-eyebrow{color:rgba(255,240,220,.8)}
+.dawn-info{color:rgba(255,244,230,.85);font-size:15px;text-shadow:0 1px 10px rgba(40,10,30,.4)}
+.dawn-small{font-size:13px;opacity:.8}
+#dawnWake{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.35);color:#fff;backdrop-filter:blur(6px)}
 
 /* Klingeln */
 #ring{
@@ -319,6 +336,23 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
       <select id="edSong"></select>
     </div>
     <div class="field">
+      <span class="lbl">Weckart</span>
+      <div class="seg" id="edWake">
+        <button type="button" data-wake="normal" aria-pressed="true"><b>Normal</b><span>Klingelt pünktlich</span></button>
+        <button type="button" data-wake="gentle" aria-pressed="false"><b>Sanft</b><span>Vorlauf mit leisen Klängen &amp; Sonnenaufgang</span></button>
+      </div>
+      <div id="edGentleRow" class="gentle-row" hidden>
+        <span class="lbl">Vorlauf vor der Weckzeit</span>
+        <div class="chips" id="edGentleMin">
+          <button type="button" data-min="15" aria-pressed="false">15 Min</button>
+          <button type="button" data-min="20" aria-pressed="false">20 Min</button>
+          <button type="button" data-min="30" aria-pressed="true">30 Min</button>
+        </div>
+        <p class="gentle-note" id="edGentleNote">Ab 06:00 alle 5 Minuten ein leiser Klang, jedes Mal etwas voller. Der Bildschirm wird langsam hell wie ein Sonnenaufgang. Um 06:30 klingelt der Wecker.</p>
+        <button type="button" class="btn small" id="edChime">Klang anhören</button>
+      </div>
+    </div>
+    <div class="field">
       <span class="lbl">Ausschalten nur mit</span>
       <div class="seg" id="edMode">
         <button type="button" data-mode="shake" aria-pressed="true"><b>Schütteln</b><span>Handy X-mal schütteln</span></button>
@@ -374,6 +408,16 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
     <div style="font-size:13px">Tippen zum Dimmen</div>
   </div>
   <button class="btn ghost small" id="endNight" type="button" style="color:#8d8bb0;border-color:#23264a">Nachtmodus beenden</button>
+</div>
+
+<!-- Sanftes Wecken (Vorlauf) -->
+<div class="layer" id="dawn" hidden>
+  <div class="dawn-sky" id="dawnSky"></div>
+  <div class="eyebrow dawn-eyebrow">Sanftes Wecken</div>
+  <div class="bigclock" id="dawnClock">--:--</div>
+  <div class="dawn-info" id="dawnInfo">Wecker um 06:30 · noch 30 Min</div>
+  <div class="dawn-info dawn-small" id="dawnNext">Nächster Klang in 5 Min</div>
+  <button class="btn" id="dawnWake" type="button">Ich bin schon wach</button>
 </div>
 
 <!-- Klingeln -->
@@ -711,12 +755,19 @@ $('#accBtn').addEventListener('click',async()=>{
   lastUserId=null; cloud.user=null; renderAccount(); showAuth('login');
 });
 
+function skipped(){ return store.get('wm.skip',{}); }
+function skipOccurrence(id,t){
+  const s=skipped(); const now=Date.now();
+  for(const k in s) if(s[k]<now-86400000) delete s[k];   // alte Einträge aufräumen
+  s[id]=t; store.set('wm.skip',s);
+}
 function computeNext(a, from=Date.now()){
   const [h,m]=a.time.split(':').map(Number);
   const base=new Date(from);
   for(let i=0;i<8;i++){
     const c=new Date(base.getFullYear(),base.getMonth(),base.getDate()+i,h,m,0,0);
     if(c.getTime()<=from) continue;
+    if(skipped()[a.id]===c.getTime()) continue; // schon vorher wach gewesen (sanftes Wecken)
     if(!a.days.length || a.days.includes(c.getDay())) return c.getTime();
   }
   return null;
@@ -769,6 +820,7 @@ function renderAlarms(){
     const parts=[daysText(a), a.label, null, songName(a.songId)].filter(x=>x!==''&&x!=null);
     for(const p of parts){const s=document.createElement('span');s.textContent=p;meta.appendChild(s)}
     const task=document.createElement('span');task.className='task';task.textContent=taskText(a);meta.insertBefore(task,meta.children[1]||null);
+    if(a.gentle){ const gs=document.createElement('span'); gs.className='gentle'; gs.textContent=`Sanft · ${a.gentleMin||30} Min Vorlauf`; meta.insertBefore(gs,task.nextSibling); }
     main.append(t,meta);main.addEventListener('click',()=>openEditor(a.id));
     const sw=document.createElement('label');sw.className='switch';
     const cb=document.createElement('input');cb.type='checkbox';cb.checked=a.enabled;cb.id='sw-'+a.id;cb.setAttribute('aria-label',`Wecker ${a.time} an/aus`);
@@ -865,7 +917,7 @@ $('#fileInput').addEventListener('change',async e=>{
 let editing=null; // Kopie
 function openEditor(id){
   const src = id ? alarms.find(a=>a.id===id) : null;
-  editing = src ? {...src,days:[...src.days]} : {id:uid(),time:'06:30',days:[],label:'',songId:songs[0]?.id||null,mode:'shake',count:20,enabled:true,_new:true};
+  editing = src ? {gentle:false,gentleMin:30,...src,days:[...src.days]} : {id:uid(),time:'06:30',days:[],label:'',songId:songs[0]?.id||null,mode:'shake',count:20,enabled:true,gentle:false,gentleMin:30,_new:true};
   $('#edTitle').textContent = src ? 'Wecker bearbeiten' : 'Neuer Wecker';
   $('#edTime').value=editing.time; $('#edLabel').value=editing.label;
   $('#edDelete').hidden=!src;
@@ -886,6 +938,12 @@ function renderEditorBits(){
   document.querySelectorAll('#edMode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===editing.mode));
   $('#edCountLbl').textContent = editing.mode==='pushups' ? 'Wie viele Liegestütze?' : 'Wie oft schütteln?';
   $('#edCount').textContent=editing.count;
+  document.querySelectorAll('#edWake button').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.wake==='gentle')===!!editing.gentle));
+  $('#edGentleRow').hidden=!editing.gentle;
+  document.querySelectorAll('#edGentleMin button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.min===editing.gentleMin));
+  const t=$('#edTime').value||editing.time||'06:30';
+  const [hh,mm]=t.split(':').map(Number); const st=new Date(2000,0,1,hh,mm-editing.gentleMin);
+  $('#edGentleNote').textContent=`Ab ${hhmm(st)} alle 5 Minuten ein leiser Klang, jedes Mal etwas voller. Der Bildschirm wird langsam hell wie ein Sonnenaufgang. Um ${t} klingelt der Wecker, dann mit einer sanften Melodie statt Piepen (falls kein Lied gewählt ist).`;
 }
 function readEditor(){
   editing.time=$('#edTime').value||'06:30';
@@ -917,7 +975,15 @@ $('#edDelete').addEventListener('click',()=>{
   delArmed=false;$('#edDelete').textContent='Löschen';
   alarms=alarms.filter(a=>a.id!==editing.id);save();recomputeAll();renderAlarms();closeEditor();
 });
-$('#edTest').addEventListener('click',()=>{ readEditor(); const a={...editing,label:(editing.label||'Test'),_test:true}; closeEditor(); unlockAudio(); ring(a); });
+$('#edTest').addEventListener('click',()=>{
+  readEditor(); const a={...editing,label:(editing.label||'Test'),_test:true}; closeEditor(); unlockAudio();
+  // Sanft: Schnelldurchlauf – 1 Minute Vorlauf, alle 10 Sekunden ein Klang, dann klingelt es
+  if(a.gentle) startGentle(a, Date.now()+60000, 60000, 10000); else ring(a);
+});
+document.querySelectorAll('#edWake button').forEach(b=>b.addEventListener('click',()=>{ editing.gentle = b.dataset.wake==='gentle'; renderEditorBits(); }));
+document.querySelectorAll('#edGentleMin button').forEach(b=>b.addEventListener('click',()=>{ editing.gentleMin=+b.dataset.min; renderEditorBits(); }));
+$('#edTime').addEventListener('input',()=>{ if(editing) renderEditorBits(); });
+$('#edChime').addEventListener('click',()=>{ unlockAudio(); playChime(.55); });
 $('#addAlarm').addEventListener('click',()=>openEditor(null));
 
 /* ---------- Ton ---------- */
@@ -961,6 +1027,38 @@ function beepOnce(){
   }
 }
 function startBeeps(){ stopBeeps(); try{actx&&actx.resume()}catch{} beepOnce(); beepTimer=setInterval(beepOnce,1200); }
+
+/* Sanfter Klang: kleine Glocken-Melodie (Pentatonik, weiche Sinustöne mit langem Ausklang).
+   level 0..1: wird lauter, voller und länger. Melodische Töne statt Piepen: laut Studien
+   (McFarlane u. a., RMIT 2020) fühlt man sich danach weniger benommen. */
+const CHIME_NOTES=[523.25,659.25,783.99,880.00,1046.50,1318.51]; // C5 E5 G5 A5 C6 E6
+function playChime(level){
+  if(!actx){ try{ const C=window.AudioContext||window.webkitAudioContext; if(C) actx=new C(); }catch{} }
+  if(!actx) return;
+  if(actx.state==='suspended') actx.resume().catch(()=>{});
+  level=Math.max(0,Math.min(1,level));
+  const t0=actx.currentTime+.05;
+  const n=2+Math.round(level*3);                 // 2 bis 5 Töne
+  const vol=.05+level*.30;                       // leise → deutlich
+  const decay=3+level*2.5;                       // Ausklang in Sekunden
+  const out=actx.createGain(); out.gain.value=vol; out.connect(actx.destination);
+  for(let i=0;i<n;i++){
+    const f=CHIME_NOTES[i%CHIME_NOTES.length], t=t0+i*.42;
+    for(const [mult,amp] of [[1,1],[2,.22],[3,.07]]){   // Grundton + leise Obertöne = Glockenklang
+      const o=actx.createOscillator(), g=actx.createGain();
+      o.type='sine'; o.frequency.value=f*mult;
+      g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(amp,t+.025);
+      g.gain.exponentialRampToValueAtTime(.0001,t+decay/mult);
+      o.connect(g).connect(out); o.start(t); o.stop(t+decay/mult+.05);
+    }
+  }
+}
+// Beim sanften Wecker klingelt es am Ende mit Melodie statt Piepen und wird langsam lauter
+function startMelody(){
+  stopBeeps(); let k=0;
+  const go=()=>{ playChime(Math.min(1,.55+k*.06)); k++; };
+  go(); beepTimer=setInterval(go,3800);
+}
 function stopBeeps(){ clearInterval(beepTimer); beepTimer=null; }
 
 async function startSound(a){
@@ -978,7 +1076,7 @@ async function startSound(a){
       }
     }catch{ ok=false; }
   }
-  if(!ok) startBeeps();
+  if(!ok){ if(a.gentle) startMelody(); else startBeeps(); }
   if(navigator.vibrate){ navigator.vibrate([600,300,600]); vibeTimer=setInterval(()=>navigator.vibrate([600,300,600]),2000); }
 }
 function stopSound(){
@@ -1002,6 +1100,7 @@ async function ensureSound(){
 let flashTimer=null, tapHintTimer=null;
 function ring(a){
   if(ringing) return;
+  stopGentle();
   ringing=a;
   // merken, dass es klingelt: wer die App schließt und wieder öffnet, landet wieder hier
   if(!a._test) store.set('wm.ringing',{a, since:Date.now()});
@@ -1045,6 +1144,72 @@ function finish(reps,what){
   recomputeAll(); renderAlarms();
 }
 $('#doneOk').addEventListener('click',()=>{ $('#done').hidden=true; });
+
+/* ---------- Sanftes Wecken (Vorlauf) ----------
+   Ablauf, angelehnt an Studien zur "Dawn Simulation" (Licht steigt 30 Min vor dem Wecken langsam an)
+   und zu melodischen Weckklängen: alle 5 Minuten ein leiser Klang, jedes Mal etwas voller,
+   dazu wird der Bildschirm wie ein Sonnenaufgang heller. Zur Weckzeit klingelt der normale Wecker. */
+let gentle=null; // {a, end, total, step, nextChime, k, n, timer}
+function startGentle(a, end, total, step){
+  if(ringing) return;
+  stopGentle();
+  const start=end-total;
+  const n=Math.round(total/step);               // z. B. 30/5 = 6 Klänge: bei -30, -25, … -5 Min
+  let k=Math.max(0,Math.ceil((Date.now()-start)/step)); // falls der Vorlauf schon begonnen hat
+  if(Date.now()-start < 1500) k=0;
+  gentle={a,end,total,step,n,k,nextChime:start+k*step};
+  $('#dawn').hidden=false;
+  keepAwake();
+  gentle.timer=setInterval(gentleTick,1000);
+  gentleTick();
+}
+function stopGentle(){
+  if(!gentle) return;
+  clearInterval(gentle.timer); gentle=null;
+  $('#dawn').hidden=true;
+}
+function skyFor(p){
+  // p 0..1 → Himmel: Nacht → Morgenrot → helles Gelb (an Sonnenaufgang angelehnt)
+  const mix=(a,b,t)=>Math.round(a+(b-a)*t);
+  const lerp=(c1,c2,t)=>`rgb(${mix(c1[0],c2[0],t)},${mix(c1[1],c2[1],t)},${mix(c1[2],c2[2],t)})`;
+  const stops=[[5,6,15],[38,20,58],[150,52,70],[240,128,72],[255,196,120],[255,236,196]];
+  const at=t=>{ const x=Math.max(0,Math.min(.9999,t))*(stops.length-1), i=Math.floor(x); return lerp(stops[i],stops[i+1],x-i); };
+  const top=at(p*.75), mid=at(p*.95), bottom=at(Math.min(1,p*1.15));
+  return `radial-gradient(130% 75% at 50% 112%, ${bottom} 0%, ${mid} 42%, ${top} 100%)`;
+}
+function gentleTick(){
+  const g=gentle; if(!g) return;
+  const now=Date.now();
+  const p=Math.max(0,Math.min(1,1-(g.end-now)/g.total));
+  $('#dawnSky').style.background=skyFor(p);
+  $('#dawnClock').textContent=hhmm(new Date());
+  const left=Math.max(0,Math.ceil((g.end-now)/60000));
+  $('#dawnInfo').textContent = g.a._test ? `Testlauf · Wecker in ${Math.max(0,Math.ceil((g.end-now)/1000))} s` : `Wecker um ${hhmm(new Date(g.end))} · noch ${left} Min`;
+  if(g.k<g.n && now>=g.nextChime){
+    playChime(g.n>1 ? g.k/(g.n-1) : .5);        // jeder Klang ein bisschen lauter und voller
+    g.k++; g.nextChime+=g.step;
+  }
+  const nx=g.nextChime-now;
+  $('#dawnNext').textContent = g.k<g.n ? (nx>90000 ? `Nächster Klang in ${Math.ceil(nx/60000)} Min` : `Nächster Klang in ${Math.max(0,Math.ceil(nx/1000))} s`) : 'Gleich klingelt der Wecker';
+  if(now>=g.end){
+    const a=g.a; stopGentle();
+    if(a._test) ring(a);                           // echte Wecker startet tick() pünktlich
+  }
+}
+// Schon vorher wach? Dann direkt die Aufgabe machen – danach fällt der Wecker heute aus.
+$('#dawnWake').addEventListener('click',()=>{
+  const g=gentle; if(!g) return;
+  const a=g.a;
+  let motionPerm=null;
+  if(a.mode==='shake' && window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission==='function'){
+    motionPerm=DeviceMotionEvent.requestPermission().catch(()=>'denied');
+  }
+  if(!a._test) skipOccurrence(a.id,g.end);
+  stopGentle();
+  ringing=a;
+  if(!a._test) store.set('wm.ringing',{a, since:Date.now()});
+  if(a.mode==='pushups') startPushups(a.count); else startShake(a.count, motionPerm);
+});
 
 /* ---------- Aufgabe: gemeinsame Anzeige ---------- */
 const ARC=326.73;
@@ -1295,6 +1460,11 @@ function tick(){
     if(!a.enabled) continue;
     const at=nextAt[a.id];
     if(at==null){ nextAt[a.id]=computeNext(a); continue; }
+    // Sanftes Wecken: Vorlauf starten, sobald das Zeitfenster vor der Weckzeit beginnt
+    if(a.gentle && !ringing && !gentle && ms<at){
+      const total=(a.gentleMin||30)*60000;
+      if(ms>=at-total) startGentle(a, at, total, 5*60000);
+    }
     if(ms>=at){
       nextAt[a.id]=computeNext(a, ms+1000);
       if(ms-at < 60*60*1000 && !ringing) ring(a);   // bis zu 1 Std verspätet trotzdem klingeln
