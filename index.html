@@ -286,7 +286,7 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
     <ul>
       <li><b>App offen lassen.</b> Eine Web-App kann nicht klingeln, wenn sie geschlossen ist. Der Nachtmodus hält den Bildschirm an und zeigt die Uhr gedimmt.</li>
       <li><b>Ladekabel dran</b> und die Lautstärke hochdrehen.</li>
-      <li><b>Liegestütze:</b> Stell das Handy seitlich auf den Boden, etwa 1,5 m entfernt, sodass Schultern, Ellbogen, Hände und Hüfte im Bild sind. Erst zählt es, wenn du ganz runter gehst (Ellbogen unter ca. 90°) und wieder hoch drückst.</li>
+      <li><b>Liegestütze:</b> Stell das Handy seitlich auf den Boden, etwa 1,5 m entfernt, sodass Schultern, Ellbogen, Hände und Hüfte im Bild sind. Es zählt, wenn du deutlich runter gehst und wieder hoch drückst. Der orange Balken zeigt, wie tief du bist. Ist er voll, reicht es.</li>
       <li><b>Schütteln:</b> Kräftig hin und her, ein Schüttler zählt pro Ruck.</li>
       <li>Klappt die Kamera nicht, kannst du stattdessen schütteln, und zwar viermal so oft wie Liegestütze eingestellt sind.</li>
       <li>Probier jeden Wecker einmal mit „Jetzt testen" aus, damit du die Berechtigungen schon erteilt hast.</li>
@@ -1081,7 +1081,42 @@ function tapFallback(target,reason){
 /* ---------- Liegestütze mit KI (MediaPipe Pose) ---------- */
 const MP_VER='0.10.14';
 const MP_BASE=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
-const POSE_MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+// "full" statt "lite": erkennt Arme genauer, besonders unten nah am Boden
+const POSE_MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+
+/* Zählt Liegestütze. Unten "tief genug", wenn EINES davon stimmt:
+   - Ellbogen um mind. 40° stärker gebeugt als oben (z. B. 165° → 125°), oder
+   - Schultern sind den Händen um mind. 35 % näher gekommen als oben.
+   Gezählt wird beim Hochdrücken. Der Startwert "oben" passt sich an jede Person an. */
+const PUSH_BEND=40, PUSH_DROP=.35;
+function makeRepCounter(){
+  let phase='wait', topAng=0, topDist=0, downAt=0;
+  return function(a, dist, t){
+    const useDist = topDist>.05; // Hände deutlich unter den Schultern sichtbar
+    if(phase==='wait'){
+      if(a>130){ phase='up'; topAng=a; topDist=Math.max(0,dist); }
+      return {phase, depth:0, counted:false};
+    }
+    if(phase==='up'){
+      // "oben" merken; nur wenn man oben bleibt, langsam nachgeben (falls ein Ausreißer zu hoch war)
+      if(a>=topAng) topAng=a; else if(topAng-a<4) topAng-=.1;
+      if(dist>=topDist) topDist=dist; else if(dist>topDist*.96) topDist*=.999;
+      const dA=(topAng-a)/PUSH_BEND;
+      const dD=useDist ? (1-dist/topDist)/PUSH_DROP : 0;
+      const depth=Math.max(0,Math.min(1,Math.max(dA,dD)));
+      if(depth>=1){ phase='down'; downAt=t; }
+      return {phase, depth, counted:false};
+    }
+    // phase down: wieder oben, wenn Arme fast gestreckt ODER Schultern wieder hoch
+    const backUp = (topAng-a)<18 || (useDist && dist>topDist*.8);
+    if(backUp && t-downAt>250){
+      phase='up'; topAng=a; topDist=Math.max(0,dist);
+      return {phase, depth:0, counted:true};
+    }
+    return {phase, depth:1, counted:false};
+  };
+}
+window.__makeRepCounter=makeRepCounter; // nur zum Testen
 let landmarkerPromise=null;
 function loadPose(){
   if(landmarkerPromise) return landmarkerPromise;
@@ -1128,14 +1163,15 @@ async function startPushups(target){
     status.textContent='Kamera nicht verfügbar oder nicht erlaubt. Tippe unten auf „Stattdessen schütteln".';
     return;
   }
-  status.textContent='KI wird geladen… (beim ersten Mal ca. 15 MB)';
+  status.textContent='KI wird geladen… (beim ersten Mal ca. 20 MB)';
   let lm;
   try{ lm=await withTimeout(loadPose(),45000); }
   catch(e){ status.textContent='KI konnte nicht geladen werden (Internet?). Tippe unten auf „Stattdessen schütteln".'; return; }
   if(!alive) return;
   status.textContent='Geh in Liegestütz-Position, Arme gestreckt.';
 
-  let phase='wait', lastVT=-1, hist=[], lastSeen=performance.now();
+  const counter=makeRepCounter();
+  let lastVT=-1, hist=[], lastSeen=performance.now();
   const vis=p=>p&&p.visibility!=null?p.visibility:1;
   const loop=()=>{
     if(!alive) return;
@@ -1157,26 +1193,30 @@ async function startPushups(target){
     const [si,ei,wi,hi]= left>=right ? [11,13,15,23] : [12,14,16,24];
     const S=L[si],E=L[ei],Wr=L[wi],Hp=L[hi];
     for(const p of [S,E,Wr]){ g.beginPath(); g.arc(p.x*W,p.y*H,Math.max(5,W/90),0,7); g.fill(); }
-    if(Math.min(vis(S),vis(E),vis(Wr))<.5){ status.textContent='Arme nicht gut sichtbar. Dreh dich seitlich zur Kamera.'; return; }
+    if(Math.min(vis(S),vis(E),vis(Wr))<.3){ status.textContent='Arme nicht gut sichtbar. Dreh dich seitlich zur Kamera.'; return; }
     // Ellbogenwinkel (in Pixeln, damit das Seitenverhältnis stimmt)
     const v1x=(S.x-E.x)*W, v1y=(S.y-E.y)*H, v2x=(Wr.x-E.x)*W, v2y=(Wr.y-E.y)*H;
     const cos=(v1x*v2x+v1y*v2y)/(Math.hypot(v1x,v1y)*Math.hypot(v2x,v2y)||1);
     const ang=Math.acos(Math.max(-1,Math.min(1,cos)))*180/Math.PI;
-    hist.push(ang); if(hist.length>4) hist.shift();
+    hist.push(ang); if(hist.length>3) hist.shift();
     const a=hist.reduce((x,y)=>x+y,0)/hist.length;
-    bar.style.width=Math.round(Math.max(0,Math.min(1,(165-a)/(165-90)))*100)+'%';
-    // Körper muss eher waagrecht sein (wenn die Hüfte zu sehen ist)
-    const horizontal = vis(Hp)<.5 ? true : Math.abs((Hp.y-S.y)*H) < Math.abs((Hp.x-S.x)*W)*1.2;
-    if(!horizontal){ status.textContent='Geh in die Liegestütz-Position (Körper waagrecht).'; if(phase==='down') phase='up'; return; }
-    if(phase==='wait'){ if(a>150){phase='up';status.textContent='Bereit! Runter…';} else status.textContent='Arme ganz strecken zum Starten.'; return; }
-    if(phase==='up' && a<95){ phase='down'; status.textContent='Gut, jetzt hochdrücken!'; }
-    else if(phase==='down' && a>150){
-      phase='up'; chCount++; camCount.textContent=`${chCount}/${chTarget}`;
+    // Abstand Schulter → Hände (senkrecht, als Anteil der Bildhöhe): wird unten klein
+    const dist=Wr.y-S.y;
+    // Körper muss eher waagrecht sein (wenn die Hüfte zu sehen ist). Kurze Aussetzer setzen nichts zurück.
+    const horizontal = vis(Hp)<.5 ? true : Math.abs((Hp.y-S.y)*H) < Math.abs((Hp.x-S.x)*W)*1.5;
+    if(!horizontal){ status.textContent='Geh in die Liegestütz-Position (Körper waagrecht).'; return; }
+    const r=counter(a,dist,performance.now());
+    bar.style.width=Math.round(r.depth*100)+'%';
+    if(r.phase==='wait'){ status.textContent='Arme strecken zum Starten.'; return; }
+    if(r.counted){
+      chCount++; camCount.textContent=`${chCount}/${chTarget}`;
       try{navigator.vibrate&&navigator.vibrate(40)}catch{}
       status.textContent = chCount>=chTarget ? 'Geschafft!' : 'Weiter! Runter…';
       if(chCount>=chTarget){ alive=false; setTimeout(()=>finish(chCount,'Liegestütze'),300); }
     }
-    else if(phase==='up' && a<130 && a>=95){ status.textContent='Tiefer!'; }
+    else if(r.phase==='down') status.textContent='Gut, jetzt hochdrücken!';
+    else if(r.depth>.4) status.textContent='Noch etwas tiefer…';
+    else status.textContent = chCount ? 'Weiter! Runter…' : 'Bereit! Runter…';
   };
   requestAnimationFrame(loop);
 }
