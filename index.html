@@ -209,6 +209,10 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
 
 /* Aufgabe */
 #challenge{background:var(--night);justify-content:flex-start;overflow:auto}
+.find-ui{display:flex;flex-direction:column;gap:12px;align-items:center;width:100%}
+.find-target{display:flex;flex-direction:column;gap:2px;align-items:center}
+.find-target b{font-family:var(--font-display);font-size:clamp(24px,7vw,34px);line-height:1.1;color:var(--sun2);text-wrap:balance}
+.find-cam video,.find-cam canvas{transform:none}
 .ch-top{display:flex;flex-direction:column;gap:4px;align-items:center;margin-top:8px}
 .ch-top h2{font-size:26px}
 .ch-top p{margin:0;color:var(--muted);max-width:34ch}
@@ -367,6 +371,18 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
         <button type="button" class="iconbtn" id="edPlus" aria-label="Mehr">+</button>
       </div>
     </div>
+    <div class="field">
+      <span class="lbl">Danach noch</span>
+      <div class="seg" id="edExtra">
+        <button type="button" data-extra="none" aria-pressed="true"><b>Nichts</b><span>Wecker ist dann aus</span></button>
+        <button type="button" data-extra="find" aria-pressed="false"><b>Gegenstand finden</b><span>Foto-KI prüft, ob er es ist</span></button>
+      </div>
+      <div id="edFindRow" class="gentle-row" hidden>
+        <label class="lbl" for="edFindObj">Welcher Gegenstand?</label>
+        <select id="edFindObj"></select>
+        <p class="gentle-note">Nach der ersten Aufgabe musst du den Gegenstand in der Wohnung suchen und mit der Kamera filmen. Die KI erkennt ihn direkt auf dem Handy, auch ohne Internet. Hast du ihn nicht, kannst du zweimal einen anderen wählen.</p>
+      </div>
+    </div>
     <div class="sheet-actions">
       <button type="button" class="btn danger ghost" id="edDelete">Löschen</button>
       <button type="button" class="btn" id="edTest">Jetzt testen</button>
@@ -459,6 +475,20 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
       <div class="bar"><i id="depthBar"></i></div>
       <div class="legend"><span>oben</span><span>tief genug</span></div>
     </div>
+  </div>
+
+  <div id="findUI" class="find-ui" hidden>
+    <div class="find-target"><span class="eyebrow">Finde</span><b id="findName">eine Tasse oder ein Glas</b></div>
+    <div class="camwrap find-cam">
+      <video id="findCam" playsinline muted></video>
+      <canvas id="findOverlay"></canvas>
+      <div class="camstatus" id="findStatus">Kamera startet…</div>
+    </div>
+    <div class="depth">
+      <div class="bar"><i id="findBar"></i></div>
+      <div class="legend"><span>suchen</span><span>erkannt</span></div>
+    </div>
+    <button class="btn small" id="findSkip" type="button">Hab ich nicht – anderer Gegenstand</button>
   </div>
 
   <div class="ch-foot">
@@ -801,7 +831,12 @@ function daysText(a){
   if(s.join()==='0,6') return 'Wochenende';
   return DAYS.filter(x=>a.days.includes(x.d)).map(x=>x.s).join(' ');
 }
-function taskText(a){ return a.mode==='pushups' ? `${a.count} Liegestütze` : `${a.count}× schütteln`; }
+function taskText(a){
+  const t = a.mode==='pushups' ? `${a.count} Liegestütze` : `${a.count}× schütteln`;
+  if(a.extra!=='find') return t;
+  const o=FIND_OBJECTS.find(x=>x.id===a.findObj);
+  return `${t} + ${o ? o.short+' finden' : 'Gegenstand finden'}`;
+}
 function songName(id){ const s=songs.find(x=>x.id===id); return s? s.name : 'Standard-Weckton'; }
 
 /* ---------- Anzeige ---------- */
@@ -917,7 +952,7 @@ $('#fileInput').addEventListener('change',async e=>{
 let editing=null; // Kopie
 function openEditor(id){
   const src = id ? alarms.find(a=>a.id===id) : null;
-  editing = src ? {gentle:false,gentleMin:30,...src,days:[...src.days]} : {id:uid(),time:'06:30',days:[],label:'',songId:songs[0]?.id||null,mode:'shake',count:20,enabled:true,gentle:false,gentleMin:30,_new:true};
+  editing = src ? {gentle:false,gentleMin:30,extra:'none',findObj:'random',...src,days:[...src.days]} : {id:uid(),time:'06:30',days:[],label:'',songId:songs[0]?.id||null,mode:'shake',count:20,enabled:true,gentle:false,gentleMin:30,extra:'none',findObj:'random',_new:true};
   $('#edTitle').textContent = src ? 'Wecker bearbeiten' : 'Neuer Wecker';
   $('#edTime').value=editing.time; $('#edLabel').value=editing.label;
   $('#edDelete').hidden=!src;
@@ -941,6 +976,9 @@ function renderEditorBits(){
   document.querySelectorAll('#edWake button').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.wake==='gentle')===!!editing.gentle));
   $('#edGentleRow').hidden=!editing.gentle;
   document.querySelectorAll('#edGentleMin button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.min===editing.gentleMin));
+  document.querySelectorAll('#edExtra button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.extra===(editing.extra||'none')));
+  $('#edFindRow').hidden = editing.extra!=='find';
+  $('#edFindObj').value = editing.findObj||'random';
   const t=$('#edTime').value||editing.time||'06:30';
   const [hh,mm]=t.split(':').map(Number); const st=new Date(2000,0,1,hh,mm-editing.gentleMin);
   $('#edGentleNote').textContent=`Ab ${hhmm(st)} alle 5 Minuten ein leiser Klang, jedes Mal etwas voller. Der Bildschirm wird langsam hell wie ein Sonnenaufgang. Um ${t} klingelt der Wecker, dann mit einer sanften Melodie statt Piepen (falls kein Lied gewählt ist).`;
@@ -949,7 +987,11 @@ function readEditor(){
   editing.time=$('#edTime').value||'06:30';
   editing.label=$('#edLabel').value.trim();
   editing.songId=$('#edSong').value||null;
+  editing.findObj=$('#edFindObj').value||'random';
 }
+// Gegenstand-Auswahl füllen
+function fillFindSelect(){ const sel=$('#edFindObj'); sel.textContent=''; sel.append(new Option('Zufällig (jeden Morgen anders)','random')); for(const o of FIND_OBJECTS) sel.append(new Option(o.short,o.id)); }
+document.querySelectorAll('#edExtra button').forEach(b=>b.addEventListener('click',()=>{ editing.extra=b.dataset.extra; renderEditorBits(); }));
 document.querySelectorAll('#edMode button').forEach(b=>b.addEventListener('click',()=>{
   const was=editing.mode; editing.mode=b.dataset.mode;
   if(was!==editing.mode) editing.count = editing.mode==='pushups'?10:20;
@@ -1101,7 +1143,7 @@ let flashTimer=null, tapHintTimer=null;
 function ring(a){
   if(ringing) return;
   stopGentle();
-  ringing=a;
+  ringing=a; resetChain();
   // merken, dass es klingelt: wer die App schließt und wieder öffnet, landet wieder hier
   if(!a._test) store.set('wm.ringing',{a, since:Date.now()});
   clearTimeout(flashTimer); flashTimer=setTimeout(()=>$('#ring').classList.add('flash'),20000);
@@ -1109,7 +1151,8 @@ function ring(a){
   preview.pause();
   $('#ringLabel').textContent=a.label||'Wecker';
   $('#ringSong').textContent='♪ '+songName(a.songId);
-  $('#ringHint').textContent = a.mode==='pushups' ? `Ausschalten geht nur mit ${a.count} Liegestützen.` : `Ausschalten geht nur, wenn du das Handy ${a.count}-mal schüttelst.`;
+  $('#ringHint').textContent = (a.mode==='pushups' ? `Ausschalten geht nur mit ${a.count} Liegestützen` : `Ausschalten geht nur, wenn du das Handy ${a.count}-mal schüttelst`)
+    + (a.extra==='find' ? ' und danach einen Gegenstand findest.' : '.');
   $('#ring').hidden=false;
   startSound(a);
   keepAwake();
@@ -1129,12 +1172,26 @@ $('#ringStop').addEventListener('click',()=>{
   if(a.mode==='pushups') startPushups(a.count); else startShake(a.count, motionPerm);
 });
 
-function finish(reps,what){
+/* Aufgaben-Kette: erst Schütteln/Liegestütze, danach evtl. "Gegenstand finden" */
+let chSummary=[], chFindDone=false;
+function resetChain(){ chSummary=[]; chFindDone=false; }
+function stepDone(reps,what){
+  chSummary.push(`${reps} ${what}`);
+  const a=ringing;
+  if(a && a.extra==='find' && !chFindDone){
+    chFindDone=true;
+    try{navigator.vibrate&&navigator.vibrate(80)}catch{}
+    setTimeout(()=>startFind(a.findObj||'random', obj=>{ chSummary.push(`${obj.short} gefunden`); finish(); }),700);
+    return;
+  }
+  finish();
+}
+function finish(){
   const a=ringing;
   stopChallenge(); stopSound(); titleBlink(false);
   $('#challenge').hidden=true; $('#ring').hidden=true;
   $('#doneTime').textContent=DAYNAME[new Date().getDay()]+' · '+hhmm(new Date());
-  $('#doneText').textContent=`${reps} ${what} geschafft. Du bist wach.`;
+  $('#doneText').textContent=`${chSummary.join(' + ')} geschafft. Du bist wach.`;
   $('#done').hidden=false;
   if(navigator.vibrate) navigator.vibrate([80,60,80]);
   ringing=null;
@@ -1206,7 +1263,7 @@ $('#dawnWake').addEventListener('click',()=>{
   }
   if(!a._test) skipOccurrence(a.id,g.end);
   stopGentle();
-  ringing=a;
+  ringing=a; resetChain();
   if(!a._test) store.set('wm.ringing',{a, since:Date.now()});
   if(a.mode==='pushups') startPushups(a.count); else startShake(a.count, motionPerm);
 });
@@ -1249,7 +1306,7 @@ async function startShake(target, permPromise){
     const t=performance.now();
     if(dev>SHAKE_THRESHOLD && t-last>SHAKE_GAP){
       last=t; bumpMeter();
-      if(chCount>=chTarget) finish(chCount,'Schüttler');
+      if(chCount>=chTarget) stepDone(chCount,'Schüttler');
     }
   };
   window.addEventListener('devicemotion',onMotion);
@@ -1264,7 +1321,7 @@ function tapFallback(target,reason){
   $('#shakeUI').hidden=false; $('#pushUI').hidden=true;
   setupMeter(n,'Tippen!',`${reason} Tippe stattdessen ${n}-mal auf den Knopf.`);
   const b=$('#tapBtn'); b.hidden=false;
-  const onTap=()=>{ bumpMeter(); if(chCount>=chTarget) finish(chCount,'Tipper'); };
+  const onTap=()=>{ bumpMeter(); if(chCount>=chTarget) stepDone(chCount,'Tipper'); };
   b.addEventListener('click',onTap);
   chCleanup.push(()=>{b.removeEventListener('click',onTap);b.hidden=true});
 }
@@ -1323,8 +1380,7 @@ let landmarkerPromise=null;
 function loadPose(){
   if(landmarkerPromise) return landmarkerPromise;
   landmarkerPromise=(async()=>{
-    const {PoseLandmarker,FilesetResolver}=await import(`${MP_BASE}/vision_bundle.mjs`);
-    const fs=await FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+    const {mod:{PoseLandmarker},fs}=await loadVision();
     const opts=d=>({baseOptions:{modelAssetPath:POSE_MODEL,delegate:d},runningMode:'VIDEO',numPoses:1,
       minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
     try{ return await PoseLandmarker.createFromOptions(fs,opts('GPU')); }
@@ -1334,6 +1390,141 @@ function loadPose(){
   return landmarkerPromise;
 }
 function withTimeout(p,ms){ return Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),ms))]); }
+// Gemeinsamer Lader für die KI-Bibliothek (Liegestütze und Gegenstände nutzen dieselbe)
+let visionPromise=null;
+function loadVision(){
+  if(!visionPromise){
+    visionPromise=(async()=>{
+      const mod=await import(`${MP_BASE}/vision_bundle.mjs`);
+      const fs=await mod.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+      return {mod,fs};
+    })();
+    visionPromise.catch(()=>{visionPromise=null});
+  }
+  return visionPromise;
+}
+
+/* ---------- Gegenstand finden (Objekterkennung direkt auf dem Handy) ----------
+   EfficientDet-Lite2 kennt 80 Alltagsdinge (COCO-Datensatz). Läuft offline, sobald einmal geladen. */
+const FIND_MODEL='https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/int8/1/efficientdet_lite2.tflite';
+const FIND_OBJECTS=[
+  {id:'glass',     de:'eine Tasse oder ein Glas', short:'Tasse/Glas',  coco:['cup','wine glass']},
+  {id:'bottle',    de:'eine Flasche',             short:'Flasche',     coco:['bottle']},
+  {id:'toothbrush',de:'eine Zahnbürste',          short:'Zahnbürste',  coco:['toothbrush'], min:.33},
+  {id:'book',      de:'ein Buch',                 short:'Buch',        coco:['book']},
+  {id:'bowl',      de:'eine Schüssel',            short:'Schüssel',    coco:['bowl']},
+  {id:'spoon',     de:'einen Löffel',             short:'Löffel',      coco:['spoon'], min:.38},
+  {id:'fork',      de:'eine Gabel',               short:'Gabel',       coco:['fork'], min:.38},
+  {id:'sink',      de:'ein Waschbecken',          short:'Waschbecken', coco:['sink']},
+  {id:'toilet',    de:'eine Toilette',            short:'Toilette',    coco:['toilet']},
+  {id:'fridge',    de:'einen Kühlschrank',        short:'Kühlschrank', coco:['refrigerator']},
+  {id:'chair',     de:'einen Stuhl',              short:'Stuhl',       coco:['chair']},
+  {id:'fruit',     de:'eine Banane, einen Apfel oder eine Orange', short:'Obst', coco:['banana','apple','orange']},
+  {id:'plant',     de:'eine Topfpflanze',         short:'Pflanze',     coco:['potted plant']},
+  {id:'clock',     de:'eine Uhr (Wand- oder Tischuhr)', short:'Uhr',   coco:['clock']},
+  {id:'remote',    de:'eine Fernbedienung',       short:'Fernbedienung', coco:['remote'], min:.38},
+  {id:'keyboard',  de:'eine Tastatur',            short:'Tastatur',    coco:['keyboard']},
+  {id:'backpack',  de:'einen Rucksack',           short:'Rucksack',    coco:['backpack']},
+  {id:'scissors',  de:'eine Schere',              short:'Schere',      coco:['scissors'], min:.38}
+];
+// Bei "Zufällig": Dinge, die es fast überall gibt (und die einen aus dem Schlafzimmer holen)
+const FIND_RANDOM=['glass','bottle','toothbrush','book','bowl','spoon','sink','toilet','fridge','chair'];
+let detectorPromise=null;
+function loadDetector(){
+  if(detectorPromise) return detectorPromise;
+  detectorPromise=(async()=>{
+    const {mod,fs}=await loadVision();
+    // Wichtig: CPU. Das kompakte int8-Modell liefert auf der GPU stillschweigend keine Treffer (getestet).
+    return await mod.ObjectDetector.createFromOptions(fs,{baseOptions:{modelAssetPath:FIND_MODEL,delegate:'CPU'},runningMode:'VIDEO',scoreThreshold:.3,maxResults:8});
+  })();
+  detectorPromise.catch(()=>{detectorPromise=null});
+  return detectorPromise;
+}
+function pickObject(pref, exclude=[]){
+  if(pref && pref!=='random'){ const o=FIND_OBJECTS.find(x=>x.id===pref); if(o && !exclude.includes(o.id)) return o; }
+  const pool=FIND_RANDOM.filter(id=>!exclude.includes(id));
+  const id=pool.length ? pool[Math.floor(Math.random()*pool.length)] : FIND_RANDOM[0];
+  return FIND_OBJECTS.find(x=>x.id===id);
+}
+function matchTarget(detections, target, minScore=target.min||.45){ // dünne Dinge (Zahnbürste, Löffel …) erkennt die KI unsicherer → niedrigere Schwelle
+  let best=null;
+  for(const d of detections||[]){
+    for(const c of d.categories||[]){
+      if(target.coco.includes(c.categoryName) && c.score>=minScore && (!best||c.score>best.score)) best={score:c.score, box:d.boundingBox, name:c.categoryName};
+    }
+  }
+  return best;
+}
+window.__findTest={pickObject, matchTarget, FIND_OBJECTS, loadDetector}; // nur zum Testen
+
+async function startFind(pref, onDone){
+  stopChallenge();
+  $('#challenge').hidden=false; $('#shakeUI').hidden=true; $('#tapBtn').hidden=true; $('#pushUI').hidden=true; $('#findUI').hidden=false;
+  $('#chTitle').textContent='Jetzt suchen!';
+  $('#chText').textContent='Finde den Gegenstand in der Wohnung und halte die Kamera darauf.';
+  const tried=[]; let target=pickObject(pref, tried); let skips=2; let hold=0; const HOLD=5; // 5 Treffer kurz hintereinander ≈ 1–2 Sekunden
+  const showTarget=()=>{
+    $('#findName').textContent=target.de;
+    $('#findSkip').textContent=`Hab ich nicht – anderer Gegenstand (${skips} übrig)`;
+    $('#findSkip').hidden=skips<=0; hold=0; $('#findBar').style.width='0%';
+  };
+  showTarget();
+  const onSkip=()=>{ if(skips<=0) return; skips--; tried.push(target.id); target=pickObject('random', tried); showTarget(); };
+  $('#findSkip').addEventListener('click',onSkip);
+  chCleanup.push(()=>{ $('#findSkip').removeEventListener('click',onSkip); $('#findUI').hidden=true; });
+  const fb=$('#fallbackBtn'); fb.hidden=false; fb.textContent='Kamera klappt nicht? Stattdessen 40-mal schütteln';
+  const onFb=()=>{
+    let perm=null;
+    if(window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission==='function') perm=DeviceMotionEvent.requestPermission().catch(()=>'denied');
+    startShake(40,perm);
+  };
+  fb.addEventListener('click',onFb); chCleanup.push(()=>{fb.removeEventListener('click',onFb);fb.hidden=true});
+
+  const video=$('#findCam'), canvas=$('#findOverlay'), g=canvas.getContext('2d'), status=$('#findStatus');
+  let stream=null, alive=true;
+  chCleanup.push(()=>{ alive=false; if(stream) stream.getTracks().forEach(t=>t.stop()); video.srcObject=null; });
+  status.textContent='Kamera startet…';
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480}},audio:false});
+    if(!alive){stream.getTracks().forEach(t=>t.stop());return}
+    video.srcObject=stream; await video.play();
+  }catch{ status.textContent='Kamera nicht verfügbar oder nicht erlaubt. Tippe unten auf „Stattdessen schütteln".'; return; }
+  status.textContent='KI wird geladen… (beim ersten Mal ca. 8 MB)';
+  let det;
+  try{ det=await withTimeout(loadDetector(),45000); }
+  catch{ status.textContent='KI konnte nicht geladen werden. Tippe unten auf „Stattdessen schütteln".'; return; }
+  if(!alive) return;
+  status.textContent='Such den Gegenstand und halte die Kamera ruhig darauf.';
+  let last=0;
+  const loop=()=>{
+    if(!alive) return;
+    requestAnimationFrame(loop);
+    const now=performance.now();
+    if(now-last<120 || video.readyState<2) return;   // ca. 8 Prüfungen pro Sekunde reichen
+    last=now;
+    const W=video.videoWidth, H=video.videoHeight;
+    if(canvas.width!==W){canvas.width=W;canvas.height=H}
+    let res; try{ res=det.detectForVideo(video,now); }catch{ return; }
+    g.clearRect(0,0,W,H);
+    const hit=matchTarget(res&&res.detections, target);
+    g.lineWidth=Math.max(2,W/200);
+    for(const d of (res&&res.detections)||[]){
+      const b=d.boundingBox, isHit=hit && b===hit.box;
+      g.strokeStyle=isHit?'#5fe0a8':'rgba(255,255,255,.35)';
+      g.strokeRect(b.originX,b.originY,b.width,b.height);
+    }
+    if(hit){ hold++; status.textContent=`Erkannt (${Math.round(hit.score*100)} %) – ruhig halten…`; }
+    else { hold=Math.max(0,hold-1); if(hold===0) status.textContent='Such weiter… Halte den Gegenstand gut sichtbar ins Bild.'; }
+    $('#findBar').style.width=Math.round(Math.min(1,hold/HOLD)*100)+'%';
+    if(hold>=HOLD){
+      alive=false;
+      try{navigator.vibrate&&navigator.vibrate([60,40,60])}catch{}
+      status.textContent='Gefunden! ✓';
+      setTimeout(()=>onDone(target),600);
+    }
+  };
+  requestAnimationFrame(loop);
+}
 
 const BONES=[[11,13],[13,15],[12,14],[14,16],[11,12],[11,23],[12,24],[23,24],[23,25],[24,26],[25,27],[26,28]];
 async function startPushups(target){
@@ -1414,7 +1605,7 @@ async function startPushups(target){
       chCount++; camCount.textContent=`${chCount}/${chTarget}`;
       try{navigator.vibrate&&navigator.vibrate(40)}catch{}
       status.textContent = chCount>=chTarget ? 'Geschafft!' : 'Weiter! Runter…';
-      if(chCount>=chTarget){ alive=false; setTimeout(()=>finish(chCount,'Liegestütze'),300); }
+      if(chCount>=chTarget){ alive=false; setTimeout(()=>stepDone(chCount,'Liegestütze'),300); }
     }
     else if(r.phase==='down') status.textContent = r.depth<.5 ? 'Fast oben – Arme strecken!' : 'Gut, jetzt hochdrücken!';
     else if(r.depth>.4) status.textContent='Noch etwas tiefer…';
@@ -1442,6 +1633,7 @@ $('#startNight').addEventListener('click',async()=>{
   keepAwake();
   try{ document.documentElement.requestFullscreen && await document.documentElement.requestFullscreen(); }catch{}
   if(alarms.some(a=>a.enabled&&a.mode==='pushups')) loadPose().catch(()=>{}); // KI schon vorladen
+  if(alarms.some(a=>a.enabled&&a.extra==='find')) loadDetector().catch(()=>{});
 });
 $('#night').addEventListener('click',e=>{ if(e.target.id==='endNight') return; $('#night').classList.toggle('dim'); keepAwake(); });
 $('#endNight').addEventListener('click',()=>{
@@ -1475,6 +1667,7 @@ function tick(){
 }
 
 /* ---------- Start ---------- */
+fillFindSelect();
 recomputeAll();
 renderAlarms();
 loadSongs().then(renderAlarms);
