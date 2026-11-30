@@ -182,6 +182,13 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
 #ring .songname{color:rgba(255,255,255,.75);font-size:14px;max-width:32ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #ring .btn.primary{font-size:19px;min-height:64px;padding:16px 34px;background:#fff;color:#1b1030}
 .ring-hint{font-size:14px;color:rgba(255,255,255,.85);max-width:30ch}
+/* Nach 20 Sekunden blinkt der Bildschirm hell: weckt auch, wenn der Ton leise gestellt ist */
+#ring > *{position:relative;z-index:1}
+#ring::after{content:"";position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:0}
+#ring.flash::after{animation:strobe 1.2s ease-in-out infinite}
+@keyframes strobe{0%,100%{opacity:0}50%{opacity:.7}}
+#ring.flash .label,#ring.flash .bigclock,#ring.flash .songname,#ring.flash .ring-hint{text-shadow:0 0 3px rgba(15,18,38,.9),0 2px 14px rgba(15,18,38,.9)}
+#ring.flash .btn.primary{box-shadow:0 0 0 3px #1b1030,0 6px 24px rgba(15,18,38,.6)}
 
 /* Aufgabe */
 #challenge{background:var(--night);justify-content:flex-start;overflow:auto}
@@ -238,7 +245,7 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
 
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--text);color:var(--night);padding:10px 18px;border-radius:99px;font-weight:600;z-index:50;max-width:calc(100% - 32px);text-align:center}
 
-@media (prefers-reduced-motion:reduce){#ring{animation:none}.meter.bump b{animation:none}*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){#ring{animation:none}#ring.flash::after{animation:none;opacity:.45}.meter.bump b{animation:none}*{transition:none!important}}
 </style>
 </head>
 <body>
@@ -376,6 +383,7 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
   <div class="songname" id="ringSong"></div>
   <button class="btn primary" id="ringStop" type="button">Ausschalten</button>
   <div class="ring-hint" id="ringHint">Dafür musst du 20-mal schütteln.</div>
+  <div class="ring-hint" id="ringTap" hidden><b>Kein Ton?</b> Tippe einmal auf den Bildschirm.</div>
 </div>
 
 <!-- Aufgabe -->
@@ -937,6 +945,7 @@ function unlockAudio(){
   }
 }
 document.addEventListener('pointerdown',unlockAudio,{capture:true});
+document.addEventListener('pointerdown',()=>{ if(ringing){ $('#ringTap').hidden=true; ensureSound(); } },{capture:true});
 document.addEventListener('keydown',unlockAudio,{capture:true});
 
 function beepOnce(){
@@ -979,10 +988,25 @@ function stopSound(){
   if(songUrl){URL.revokeObjectURL(songUrl);songUrl=null}
 }
 
+function soundPlaying(){
+  return (!player.paused && player.src && player.src!==SILENT) || (!!beepTimer && !!actx && actx.state==='running');
+}
+let soundStarting=false;
+async function ensureSound(){
+  // Ton wieder anwerfen, falls er beim Klingeln nicht läuft (z. B. nach dem Wieder-Öffnen der App)
+  if(!ringing || soundStarting || soundPlaying()) return;
+  soundStarting=true; try{ await startSound(ringing); } finally{ soundStarting=false; }
+}
+
 /* ---------- Klingeln ---------- */
+let flashTimer=null, tapHintTimer=null;
 function ring(a){
   if(ringing) return;
   ringing=a;
+  // merken, dass es klingelt: wer die App schließt und wieder öffnet, landet wieder hier
+  if(!a._test) store.set('wm.ringing',{a, since:Date.now()});
+  clearTimeout(flashTimer); flashTimer=setTimeout(()=>$('#ring').classList.add('flash'),20000);
+  clearTimeout(tapHintTimer); tapHintTimer=setTimeout(()=>{ if(ringing && !soundPlaying()) $('#ringTap').hidden=false; },2500);
   preview.pause();
   $('#ringLabel').textContent=a.label||'Wecker';
   $('#ringSong').textContent='♪ '+songName(a.songId);
@@ -1015,6 +1039,8 @@ function finish(reps,what){
   $('#done').hidden=false;
   if(navigator.vibrate) navigator.vibrate([80,60,80]);
   ringing=null;
+  store.set('wm.ringing',null);
+  clearTimeout(flashTimer); clearTimeout(tapHintTimer); $('#ring').classList.remove('flash'); $('#ringTap').hidden=true;
   if(a && !a._test && !a.days.length){ const real=alarms.find(x=>x.id===a.id); if(real){ real.enabled=false; save(); } }
   recomputeAll(); renderAlarms();
 }
@@ -1087,12 +1113,17 @@ const POSE_MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarke
 /* Zählt Liegestütze. Unten "tief genug", wenn EINES davon stimmt:
    - Ellbogen um mind. 40° stärker gebeugt als oben (z. B. 165° → 125°), oder
    - Schultern sind den Händen um mind. 35 % näher gekommen als oben.
-   Gezählt wird beim Hochdrücken. Der Startwert "oben" passt sich an jede Person an. */
-const PUSH_BEND=40, PUSH_DROP=.35;
+   Gezählt wird beim Hochdrücken, sobald die Arme wieder (fast) gestreckt sind:
+   Ellbogen ab 148° ODER höchstens 20° unter deinem eigenen "oben" ODER Schultern wieder 75 % so hoch wie oben.
+   Die Hüfte muss dafür NICHT extra hoch. Der Startwert "oben" passt sich an jede Person an,
+   ist aber bei 168° gedeckelt, damit ein einzelner Messfehler die Hürde nicht hochtreibt. */
+const PUSH_BEND=40, PUSH_DROP=.35, PUSH_UP_ABS=148, PUSH_UP_REL=20, PUSH_UP_DIST=.75, PUSH_TOP_CAP=168;
 function makeRepCounter(){
-  let phase='wait', topAng=0, topDist=0, downAt=0;
+  let phase='wait', topAng=0, topDist=0, downAt=0, bottomAng=180, bottomDist=1;
+  const clamp=x=>Math.max(0,Math.min(1,x));
   return function(a, dist, t){
     const useDist = topDist>.05; // Hände deutlich unter den Schultern sichtbar
+    const ref=Math.min(topAng,PUSH_TOP_CAP);
     if(phase==='wait'){
       if(a>130){ phase='up'; topAng=a; topDist=Math.max(0,dist); }
       return {phase, depth:0, counted:false};
@@ -1101,19 +1132,25 @@ function makeRepCounter(){
       // "oben" merken; nur wenn man oben bleibt, langsam nachgeben (falls ein Ausreißer zu hoch war)
       if(a>=topAng) topAng=a; else if(topAng-a<4) topAng-=.1;
       if(dist>=topDist) topDist=dist; else if(dist>topDist*.96) topDist*=.999;
-      const dA=(topAng-a)/PUSH_BEND;
+      const dA=(ref-a)/PUSH_BEND;
       const dD=useDist ? (1-dist/topDist)/PUSH_DROP : 0;
-      const depth=Math.max(0,Math.min(1,Math.max(dA,dD)));
-      if(depth>=1){ phase='down'; downAt=t; }
+      const depth=clamp(Math.max(dA,dD));
+      if(depth>=1){ phase='down'; downAt=t; bottomAng=a; bottomDist=dist; }
       return {phase, depth, counted:false};
     }
-    // phase down: wieder oben, wenn Arme fast gestreckt ODER Schultern wieder hoch
-    const backUp = (topAng-a)<18 || (useDist && dist>topDist*.8);
+    // phase down: tiefsten Punkt merken, dann zählt das Hochdrücken
+    bottomAng=Math.min(bottomAng,a); bottomDist=Math.min(bottomDist,dist);
+    const upAng=Math.min(PUSH_UP_ABS, ref-PUSH_UP_REL);
+    const upDist=topDist*PUSH_UP_DIST;
+    const backUp = a>=upAng || (useDist && dist>=upDist);
     if(backUp && t-downAt>250){
-      phase='up'; topAng=a; topDist=Math.max(0,dist);
+      phase='up'; topAng=Math.max(a, ref-10); topDist=Math.max(0,dist);
       return {phase, depth:0, counted:true};
     }
-    return {phase, depth:1, counted:false};
+    // Balken leert sich beim Hochdrücken: zeigt, wie weit es noch ist
+    const pA=clamp((a-bottomAng)/Math.max(1,upAng-bottomAng));
+    const pD=useDist ? clamp((dist-bottomDist)/Math.max(.001,upDist-bottomDist)) : 0;
+    return {phase, depth:1-Math.max(pA,pD), counted:false};
   };
 }
 window.__makeRepCounter=makeRepCounter; // nur zum Testen
@@ -1203,7 +1240,7 @@ async function startPushups(target){
     // Abstand Schulter → Hände (senkrecht, als Anteil der Bildhöhe): wird unten klein
     const dist=Wr.y-S.y;
     // Körper muss eher waagrecht sein (wenn die Hüfte zu sehen ist). Kurze Aussetzer setzen nichts zurück.
-    const horizontal = vis(Hp)<.5 ? true : Math.abs((Hp.y-S.y)*H) < Math.abs((Hp.x-S.x)*W)*1.5;
+    const horizontal = vis(Hp)<.5 ? true : Math.abs((Hp.y-S.y)*H) < Math.abs((Hp.x-S.x)*W)*2;
     if(!horizontal){ status.textContent='Geh in die Liegestütz-Position (Körper waagrecht).'; return; }
     const r=counter(a,dist,performance.now());
     bar.style.width=Math.round(r.depth*100)+'%';
@@ -1214,7 +1251,7 @@ async function startPushups(target){
       status.textContent = chCount>=chTarget ? 'Geschafft!' : 'Weiter! Runter…';
       if(chCount>=chTarget){ alive=false; setTimeout(()=>finish(chCount,'Liegestütze'),300); }
     }
-    else if(r.phase==='down') status.textContent='Gut, jetzt hochdrücken!';
+    else if(r.phase==='down') status.textContent = r.depth<.5 ? 'Fast oben – Arme strecken!' : 'Gut, jetzt hochdrücken!';
     else if(r.depth>.4) status.textContent='Noch etwas tiefer…';
     else status.textContent = chCount ? 'Weiter! Runter…' : 'Bereit! Runter…';
   };
@@ -1231,7 +1268,7 @@ async function keepAwake(){
   }catch{ setWake(false,'Bildschirm kann ausgehen – Auto-Sperre ausschalten'); }
 }
 function setWake(ok,txt){ $('#wakePill').classList.toggle('warn',!ok); $('#wakeText').textContent=txt; }
-document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ if(nightOn||ringing) keepAwake(); tick(); if(cloud.user && !ringing){ pullAlarms(); syncSongs(); } } });
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ if(nightOn||ringing) keepAwake(); if(ringing) ensureSound(); tick(); if(cloud.user && !ringing){ pullAlarms(); syncSongs(); } } });
 
 $('#startNight').addEventListener('click',async()=>{
   unlockAudio();
@@ -1273,6 +1310,12 @@ renderAlarms();
 loadSongs().then(renderAlarms);
 tick(); setInterval(tick,1000);
 initCloud();
+// Wurde die App geschlossen, während der Wecker klingelte? Dann geht es direkt weiter (bis 3 Std. danach).
+(()=>{
+  const pend=store.get('wm.ringing',null);
+  if(pend && pend.a && Date.now()-pend.since < 3*3600*1000){ setTimeout(()=>{ ring(pend.a); $('#ringLabel').textContent=(pend.a.label||'Wecker')+' · läuft noch!'; },400); }
+  else if(pend) store.set('wm.ringing',null);
+})();
 if('serviceWorker' in navigator && location.protocol!=='file:'){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
 })();
 </script>
