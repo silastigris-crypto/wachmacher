@@ -124,6 +124,12 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
 .switch input:focus-visible+span{outline:2px solid var(--sun2);outline-offset:2px}
 
 /* Musik */
+.import-status{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.import-text{font-size:14px}
+.import-status .bar{height:8px;border-radius:99px;background:var(--night);overflow:hidden;position:relative}
+.import-status .bar i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,var(--sun),var(--sun2));transition:width .2s}
+.music-tip{margin:0;color:var(--muted);font-size:13px}
+.music-tip b{color:var(--text)}
 .song{display:flex;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid var(--line)}
 .song .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .song .size{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
@@ -343,11 +349,16 @@ h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance}
   <section class="section" aria-labelledby="h-music">
     <div class="section-head">
       <h2 id="h-music">Deine Musik</h2>
-      <label class="btn small upload">+ Musik hochladen
-        <input type="file" id="fileInput" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac" multiple>
+      <label class="btn small upload">+ Musik oder Video
+        <input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.flac,.mp4,.mov,.m4v,.webm" multiple>
       </label>
     </div>
+    <div class="import-status" id="importStatus" hidden>
+      <div class="import-text" id="importText">Ton wird aus dem Video geholt…</div>
+      <div class="bar"><i id="importBar"></i></div>
+    </div>
     <div class="list" id="songList"></div>
+    <p class="music-tip">Tipp: Du kannst auch ein <b>Video</b> auswählen, z. B. ein gespeichertes TikTok oder eine Bildschirmaufnahme. Die App holt den Ton heraus und macht daraus einen Weckton.</p>
   </section>
 
   <details class="howto">
@@ -970,7 +981,7 @@ function renderNext(){
 function renderSongs(){
   const list=$('#songList'); list.textContent='';
   if(!songs.length){
-    const e=document.createElement('div');e.className='empty';e.textContent='Noch keine Musik. Lade ein Lied hoch (MP3, M4A, WAV …). Bis dahin klingelt ein Standard-Weckton.';list.appendChild(e);return;
+    const e=document.createElement('div');e.className='empty';e.textContent='Noch keine Musik. Lade ein Lied (MP3, M4A, WAV …) oder ein Video hoch. Bis dahin klingelt ein Standard-Weckton.';list.appendChild(e);return;
   }
   for(const s of songs){
     const row=document.createElement('div');row.className='song';
@@ -1019,13 +1030,90 @@ async function togglePreview(id,btn){
   preview.onended=()=>{previewId=null;renderSongs()};
 }
 
+/* ---------- Ton aus Video: Tonspur herauslösen und als MP3 speichern (alles auf dem Handy) ---------- */
+const LAME_URL='https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';
+const VIDEO_MAX_SEC=600; // längere Videos: nur die ersten 10 Minuten
+let lamePromise=null;
+function loadLame(){
+  if(window.lamejs && window.lamejs.Mp3Encoder) return Promise.resolve(window.lamejs);
+  if(!lamePromise) lamePromise=new Promise((res,rej)=>{
+    const s=document.createElement('script'); s.src=LAME_URL; s.async=true;
+    s.onload=()=> window.lamejs && window.lamejs.Mp3Encoder ? res(window.lamejs) : rej(new Error('lamejs fehlt'));
+    s.onerror=()=>{ lamePromise=null; rej(new Error('lamejs nicht ladbar')); };
+    document.head.appendChild(s);
+  });
+  return lamePromise;
+}
+const isVideo=f=> f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(f.name);
+function importStatus(text,p){
+  const box=$('#importStatus');
+  if(text==null){ box.hidden=true; return; }
+  box.hidden=false; $('#importText').textContent=text; $('#importBar').style.width=Math.round((p||0)*100)+'%';
+}
+function niceName(f){
+  const base=f.name.replace(/\.[^.]+$/,'');
+  // iPhone-Namen wie IMG_1234, RPReplay_Final…, trim.… oder lange Zufallsnamen ersetzen
+  if(/^(IMG|VID|RPReplay|ScreenRecording|trim|video|Bildschirmaufnahme)[\s_.-]?/i.test(base) || /^[0-9a-f-]{16,}$/i.test(base)){
+    const d=new Date(); return uniqueName(`Ton aus Video ${pad(d.getDate())}.${pad(d.getMonth()+1)}. ${hhmm(d)}`);
+  }
+  return uniqueName(base);
+}
+function uniqueName(n){ let name=n, i=2; while(songs.some(s=>s.name===name)) name=`${n} (${i++})`; return name; }
+async function videoToMp3(file){
+  importStatus(`Ton wird aus „${file.name}" geholt…`,.03);
+  const C=window.AudioContext||window.webkitAudioContext;
+  const ctx=new C();
+  let buf;
+  try{
+    const data=await file.arrayBuffer();
+    buf=await new Promise((res,rej)=>{ const p=ctx.decodeAudioData(data,res,rej); if(p&&p.then) p.then(res,rej); });
+  } finally { try{ ctx.close(); }catch{} }
+  if(!buf || !buf.length) throw new Error('Kein Ton im Video gefunden');
+  importStatus('Ton gefunden, wird umgewandelt…',.12);
+  const lame=await loadLame();
+  // Mono mischen, auf max. 10 Min kürzen, lautstärkemäßig anheben (Spitze auf ca. −1 dB)
+  const rate=buf.sampleRate, len=Math.min(buf.length, VIDEO_MAX_SEC*rate);
+  const mono=new Float32Array(len);
+  for(let c=0;c<buf.numberOfChannels;c++){ const ch=buf.getChannelData(c); for(let i=0;i<len;i++) mono[i]+=ch[i]/buf.numberOfChannels; }
+  let peak=0; for(let i=0;i<len;i++){ const v=Math.abs(mono[i]); if(v>peak) peak=v; }
+  if(peak<.001) throw new Error('Das Video ist stumm');
+  const gain=Math.min(8,.89/peak);
+  const pcm=new Int16Array(len);
+  for(let i=0;i<len;i++){ const v=Math.max(-1,Math.min(1,mono[i]*gain)); pcm[i]=v<0?v*32768:v*32767; }
+  const okRate=[32000,44100,48000].includes(rate) ? rate : 44100;
+  const enc=new lame.Mp3Encoder(1, okRate, 128), out=[], BLOCK=1152*40;
+  for(let i=0;i<len;i+=BLOCK){
+    const mp3=enc.encodeBuffer(pcm.subarray(i,Math.min(len,i+BLOCK)));
+    if(mp3.length) out.push(new Uint8Array(mp3));
+    importStatus('Ton wird umgewandelt…', .15+.8*(i/len));
+    await new Promise(r=>setTimeout(r,0));               // Bildschirm bleibt bedienbar
+  }
+  const end=enc.flush(); if(end.length) out.push(new Uint8Array(end));
+  importStatus('Fertig!',1);
+  return {blob:new Blob(out,{type:'audio/mpeg'}), seconds:len/rate, cut:buf.length>len};
+}
+window.__videoToMp3=videoToMp3; // nur zum Testen
+
 /* Upload */
 $('#fileInput').addEventListener('change',async e=>{
   const files=[...e.target.files]; e.target.value='';
   let n=0;
   for(const f of files){
-    if(!f.type.startsWith('audio/') && !/\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(f.name)) continue;
-    const rec={id:uid(),name:f.name.replace(/\.[^.]+$/,''),size:f.size,type:f.type,blob:f,remote:false};
+    const vid=isVideo(f);
+    if(!vid && !f.type.startsWith('audio/') && !/\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(f.name)) continue;
+    let rec={id:uid(),name:f.name.replace(/\.[^.]+$/,''),size:f.size,type:f.type,blob:f,remote:false};
+    if(vid){
+      try{
+        const r=await videoToMp3(f);
+        rec={...rec, name:niceName(f), size:r.blob.size, type:'audio/mpeg', blob:r.blob};
+        if(r.cut) toast('Das Video war länger als 10 Minuten. Die ersten 10 Minuten wurden übernommen.',4000);
+      }catch(err){
+        importStatus(null);
+        toast(String(err&&err.message||'').includes('stumm') ? `„${f.name}" hat keinen hörbaren Ton.` : `Aus „${f.name}" konnte kein Ton geholt werden. Versuch es mit einem anderen Video.`,4500);
+        continue;
+      }
+      setTimeout(()=>importStatus(null),1200);
+    }
     try{ await songsDB.put(rec); n++; }
     catch{ toast('Speicher voll? „'+f.name+'" konnte nicht gespeichert werden.'); continue; }
     await loadSongs();
